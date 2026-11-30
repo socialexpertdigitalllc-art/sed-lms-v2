@@ -9,7 +9,7 @@
  *
  * How:
  *   - The server process runs with TZ set to the company timezone
- *     (instrumentation.ts, next.config.ts, ecosystem.config.cjs, and the root
+ *     (instrumentation.ts, next.config.mjs, ecosystem.config.cjs, and the root
  *     layout keeps it in step with the setting), so everything it renders and
  *     every "today" it computes is company time.
  *   - In the browser, `installCompanyTime` runs before any app code (root

@@ -176,7 +176,7 @@ describe("wired into every page and the server", () => {
 
   it("the server process runs on Pacific time", () => {
     expect(readFileSync("instrumentation.ts", "utf8")).toMatch(/process\.env\.TZ = "America\/Los_Angeles"/);
-    expect(readFileSync("next.config.ts", "utf8")).toMatch(/process\.env\.TZ = "America\/Los_Angeles"/);
+    expect(readFileSync("next.config.mjs", "utf8")).toMatch(/process\.env\.TZ = "America\/Los_Angeles"/);
     expect(readFileSync("ecosystem.config.cjs", "utf8")).toMatch(/TZ: "America\/Los_Angeles"/);
   });
 

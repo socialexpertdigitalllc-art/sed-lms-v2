@@ -14,8 +14,9 @@
  * The list is an allowlist, not a filter: an unknown host still renders, just
  * unoptimized (see SmartImage), so a pasted link never breaks.
  *
- * Keep in sync with `images.remotePatterns` in next.config.ts — that file
- * imports OPTIMIZED_IMAGE_HOSTS directly, so adding a host here is enough.
+ * Keep in sync with `images.remotePatterns` in next.config.mjs — that file
+ * cannot import TypeScript, so it carries the same list as a literal;
+ * tests/nextConfig.test.ts fails if the two differ.
  */
 export const OPTIMIZED_IMAGE_HOSTS = [
   "i.ibb.co", // client photos (the dominant source)

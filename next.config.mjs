@@ -1,10 +1,20 @@
-import type { NextConfig } from "next";
-import { OPTIMIZED_IMAGE_HOSTS } from "./lib/images/hosts";
+// Plain JavaScript on purpose: Hostinger's build host has an old glibc, so
+// Next.js falls back to its WebAssembly compiler there, and in that mode it
+// cannot load a TypeScript config (next.config.ts failed with "Cannot find
+// module …next.config" / "…/lib/images/hosts"). See docs/sops/deploying.md.
+
+/**
+ * Remote image hosts for the optimizer. MUST match OPTIMIZED_IMAGE_HOSTS in
+ * lib/images/hosts.ts (tests/nextConfig.test.ts checks) — kept as a literal
+ * because this file cannot import TypeScript.
+ */
+const OPTIMIZED_IMAGE_HOSTS = ["i.ibb.co", "lh3.googleusercontent.com", "images.pexels.com", "images.unsplash.com"];
 
 // Builds and the server run on the company timezone, Pacific time (lib/time/companyTime.ts).
 process.env.TZ = "America/Los_Angeles";
 
-const nextConfig: NextConfig = {
+/** @type {import("next").NextConfig} */
+const nextConfig = {
   experimental: {
     // With a middleware/proxy present, Next buffers every request body and
     // TRUNCATES it at 10MB by default — a >10MB site-zip upload then reaches
@@ -38,7 +48,7 @@ const nextConfig: NextConfig = {
     // measurement that motivated this: client photos are ~832 KB ImgBB
     // originals with no thumbnail variants, so the optimizer is the ONLY
     // way to paint a grid of them quickly.
-    remotePatterns: OPTIMIZED_IMAGE_HOSTS.map((hostname) => ({ protocol: "https" as const, hostname })),
+    remotePatterns: OPTIMIZED_IMAGE_HOSTS.map((hostname) => ({ protocol: "https", hostname })),
     formats: ["image/webp"],
     // Next 16 requires every quality a component asks for to be declared;
     // SmartImage uses 70 (plenty for a thumbnail, meaningfully smaller).

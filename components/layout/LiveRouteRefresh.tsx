@@ -7,7 +7,7 @@ import { createTickPacer, subscribeTableTicks } from "@/lib/realtime/tableTicks"
 
 /** A revisit within this long after the last fresh copy needs no refresh. */
 export const REVISIT_FRESH_MS = 5_000;
-/** The browser keeps a visited page this long (next.config.ts staleTimes.dynamic). */
+/** The browser keeps a visited page this long (next.config.mjs staleTimes.dynamic). */
 export const CLIENT_CACHE_MS = 300_000;
 
 /**
