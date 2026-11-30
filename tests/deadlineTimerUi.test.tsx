@@ -40,6 +40,7 @@ const LEADS = [
   lead("in-review", "Charlie Electric"),
   lead("ready", "Delta Dental", { status: "Ready", website_link: "https://delta.dmviral.com" }),
   lead("old", "Echo Auto", { created_at: "2026-11-01T21:00:00Z" }),
+  lead("soon", "Foxtrot Fence", { follow_up_time: "2026-11-20T23:00:00Z", website_link: "https://foxtrot.dmviral.com" }), // follow-up 3 PM
 ];
 const TECH = ["leads.view", "leads.view_all", "leads.cat_view.ready", "leads.cat_view.not_ready", "tickets.resolve"];
 const SALES = ["leads.view", "leads.view_all", "leads.cat_view.ready", "leads.cat_view.not_ready", "leads.status_change"];
@@ -86,6 +87,16 @@ describe("deadline timer under the date (Tech and Admin)", () => {
     mount(TECH, "2026-11-21T05:25:00Z");
     await waitFor(() => expect(timerIn("Alpha Roofing")!.dataset.phase).toBe("overdue"));
     expect(timerIn("Alpha Roofing")!.textContent).toContain("Overdue 25m 00s");
+  });
+
+  it("a follow-up under 3 hours away shows a purple 'Follow-up' timer that says why, not 'Main'", async () => {
+    mount(TECH, "2026-11-20T21:30:00Z"); // 1:30 PM; Foxtrot's follow-up is 3 PM
+    await waitFor(() => expect(timerIn("Foxtrot Fence")).toBeTruthy());
+    expect(timerIn("Foxtrot Fence")!.dataset.phase).toBe("short");
+    expect(timerIn("Foxtrot Fence")!.textContent).toContain("Follow-up · 1h 30m 00s");
+    // The clock time is shown in the company timezone in the app (lib/time/companyTime.ts); here, the test machine's.
+    expect(timerIn("Foxtrot Fence")!.textContent).toMatch(/Follow-up at \d{1,2}:\d{2}\s?[AP]M — less than 3 hours/);
+    expect(timerIn("Foxtrot Fence")!.textContent).not.toContain("Main");
   });
 
   it("no timer on Ready leads, or on leads from before the launch day", async () => {

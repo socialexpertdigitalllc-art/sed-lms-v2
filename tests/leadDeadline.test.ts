@@ -33,9 +33,10 @@ describe("deadline timers — the 1 PM lead with a 9 PM follow-up", () => {
 });
 
 describe("deadline timers — edge cases", () => {
-  it("a follow-up sooner than 3 hours ends the main timer there, with no bonus", () => {
+  it("a follow-up sooner than 3 hours: a 'Follow-up' timer to it (not Main), with no bonus", () => {
     const soon = lead({ follow_up_time: "2026-11-20T23:00:00Z" }); // 3 PM
-    expect(deadlineState(soon, at("2026-11-20T22:00:00Z"))).toMatchObject({ phase: "main", msLeft: H });
+    expect(deadlineState(soon, at(created))).toMatchObject({ phase: "short", msLeft: 2 * H });
+    expect(deadlineState(soon, at("2026-11-20T22:00:00Z"))).toMatchObject({ phase: "short", msLeft: H });
     expect(deadlineState(soon, at("2026-11-20T23:10:00Z"))).toMatchObject({ phase: "overdue", overdueMs: 10 * 60_000 });
   });
 
@@ -43,6 +44,17 @@ describe("deadline timers — edge cases", () => {
     const none = lead({ follow_up_time: null });
     expect(deadlineState(none, at("2026-11-20T23:00:00Z"))).toMatchObject({ phase: "main", msLeft: H });
     expect(deadlineState(none, at("2026-11-21T00:30:00Z"))).toMatchObject({ phase: "overdue", overdueMs: 30 * 60_000 });
+  });
+
+  it("the real case: submitted 1:59 PM, follow-up 4:00 PM — a 2h 01m Follow-up timer", () => {
+    const real = lead({ created_at: "2026-11-30T21:59:20Z", follow_up_time: "2026-12-01T00:00:00Z" });
+    const s = deadlineState(real, at("2026-11-30T22:05:20Z"))!; // 6 minutes later
+    expect(s.phase).toBe("short");
+    expect(formatCountdown(s.msLeft)).toBe("1h 54m 40s");
+  });
+
+  it("a follow-up exactly 3 hours or more away gets the full Main timer", () => {
+    expect(deadlineState(lead({ follow_up_time: "2026-11-21T00:00:00Z" }), at(created))).toMatchObject({ phase: "main", msLeft: 3 * H });
   });
 
   it("follows the lead's current follow-up time when it's rescheduled", () => {

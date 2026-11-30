@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { memorySupabase, type MemoryDb } from "./helpers/memorySupabase";
 import { celebrationFor, leadMilestone, markMilestoneSeen, MILESTONE_FRESH_MS, pendingMilestone, seenMilestone, MilestoneError } from "@/lib/milestones";
@@ -99,11 +99,16 @@ describe("wiring", () => {
 });
 
 describe("/api/me/milestone", () => {
-
+  // The route reads the real clock; the company's leads are dated around
+  // `now`. Pin the clock there, or the 1,000th lead stops being "fresh"
+  // (MILESTONE_FRESH_MS) a month after `now` and the test starts failing.
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
     h.user = { id: "U1" };
     h.db = company(1000);
   });
+  afterEach(() => vi.useRealTimers());
 
   it("GET → the celebration; POST → seen; GET again → nothing", async () => {
     const { GET, POST } = await import("@/app/api/me/milestone/route");

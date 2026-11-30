@@ -3,13 +3,16 @@
  * the date). The website must reach the client by the lead's follow-up time.
  *
  *   main    — the first 3 hours after the lead was submitted: the target.
+ *   short   — the follow-up time is sooner than 3 hours after submission, so
+ *             it IS the deadline: the timer counts to it (labelled
+ *             "Follow-up", not "Main", so nobody wonders where the hours went).
  *   bonus   — main time is over and the lead still isn't Ready: the time left
  *             until the follow-up time. Send the website as soon as it's ready.
  *   overdue — the follow-up time has passed (or, with no follow-up time, the
  *             main time has) and the lead still isn't Ready.
  *
- * A follow-up time sooner than 3 hours after submission ends the main timer
- * there, with no bonus. The lead's CURRENT follow-up time counts (an agent
+ * A follow-up time sooner than 3 hours after submission ends the timer there
+ * ("short"), with no bonus. The lead's CURRENT follow-up time counts (an agent
  * rescheduling it moves the deadline). Only Not Ready leads submitted from the
  * day this launched get a timer, so old leads don't all read "overdue".
  */
@@ -18,7 +21,7 @@ export const MAIN_WINDOW_MS = 3 * 60 * 60 * 1000;
 /** Leads submitted before this get no timer: midnight Nov 19, 2026, Pacific (PST, UTC−8). */
 export const DEADLINE_TIMERS_FROM = Date.parse("2026-11-19T08:00:00Z");
 
-export type DeadlinePhase = "main" | "bonus" | "overdue";
+export type DeadlinePhase = "main" | "short" | "bonus" | "overdue";
 
 export interface DeadlineState {
   phase: DeadlinePhase;
@@ -40,8 +43,9 @@ export function deadlineState(lead: DeadlineLead, nowMs: number): DeadlineState 
   const hasFollow = Number.isFinite(follow);
   const threeHours = created + MAIN_WINDOW_MS;
   // A follow-up sooner than 3 hours away is the deadline itself: no bonus.
-  const mainEnds = hasFollow && follow < threeHours ? Math.max(follow, created) : threeHours;
-  if (nowMs < mainEnds) return { phase: "main", endsAt: mainEnds, msLeft: mainEnds - nowMs, overdueMs: 0 };
+  const shortened = hasFollow && follow < threeHours;
+  const mainEnds = shortened ? Math.max(follow, created) : threeHours;
+  if (nowMs < mainEnds) return { phase: shortened ? "short" : "main", endsAt: mainEnds, msLeft: mainEnds - nowMs, overdueMs: 0 };
   if (hasFollow && follow > mainEnds && nowMs < follow) return { phase: "bonus", endsAt: follow, msLeft: follow - nowMs, overdueMs: 0 };
   const deadline = hasFollow ? Math.max(follow, mainEnds) : mainEnds;
   return { phase: "overdue", endsAt: null, msLeft: 0, overdueMs: Math.max(0, nowMs - deadline) };

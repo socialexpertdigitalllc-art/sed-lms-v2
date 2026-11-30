@@ -9,6 +9,7 @@ import { deadlineState, formatCountdown, type DeadlinePhase } from "@/lib/leads/
 
 const LOOK: Record<DeadlinePhase, { pill: string; label: string; hint: string | null }> = {
   main: { pill: "border-accent/40 bg-accent-soft text-accent-ink", label: "Main", hint: null },
+  short: { pill: "border-closed-fg/40 bg-closed-bg text-closed-fg", label: "Follow-up", hint: null },
   bonus: { pill: "border-notready-fg/40 bg-notready-bg text-notready-fg", label: "Bonus", hint: "Main time is up — send the website as soon as it's ready" },
   overdue: { pill: "border-dropped-fg/40 bg-dropped-bg text-dropped-fg", label: "Overdue", hint: "Follow-up time has passed — send the website now" },
 };
@@ -17,8 +18,9 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "
 
 /**
  * The website deadline under a new lead's date (lib/leads/deadline.ts), for
- * Tech and Admin: the 3-hour main timer, then the bonus timer to the
- * follow-up time, then overdue — each its own colour — and SENT, which turns
+ * Tech and Admin: the 3-hour main timer (or, when the follow-up is sooner, a
+ * "Follow-up" timer to it), then the bonus timer to the follow-up time, then
+ * overdue — each its own colour — and SENT, which turns
  * the lead Ready (a site waiting for review is finalized in the same click).
  */
 export function DeadlineTimer({
@@ -35,12 +37,14 @@ export function DeadlineTimer({
   const state = now ? deadlineState(lead, now) : null;
   if (!state) return null;
   const look = LOOK[state.phase];
-  const Icon = state.phase === "main" ? Timer : AlarmClock;
+  const Icon = state.phase === "main" || state.phase === "short" ? Timer : AlarmClock;
   const text = state.phase === "overdue" ? `Overdue ${formatCountdown(state.overdueMs)}` : `${look.label} · ${formatCountdown(state.msLeft)}`;
   const title =
     state.phase === "main"
       ? `Main timer: send the website by ${clock(state.endsAt!)}`
-      : state.phase === "bonus"
+      : state.phase === "short"
+        ? `Follow-up at ${clock(state.endsAt!)} — less than 3 hours after the lead came in, so that's the deadline`
+        : state.phase === "bonus"
         ? `Bonus timer: the follow-up time is ${clock(state.endsAt!)}`
         : "The follow-up time has passed";
   return (
@@ -55,6 +59,9 @@ export function DeadlineTimer({
         </span>
         <SentButton leadId={lead.id} businessName={lead.business_name} hasWebsite={hasWebsite} onSent={onSent} />
       </div>
+      {state.phase === "short" && (
+        <div className="max-w-[15rem] text-[10px] font-medium leading-tight text-closed-fg">Follow-up at {clock(state.endsAt!)} — less than 3 hours</div>
+      )}
       {look.hint && <div className={`max-w-[15rem] text-[10px] font-medium leading-tight ${state.phase === "overdue" ? "text-dropped-fg" : "text-notready-fg"}`}>{look.hint}</div>}
     </div>
   );
