@@ -6,7 +6,7 @@ import { btnSecondarySm, btnGhostSm, iconBtn } from "@/components/common/buttons
 import { useToast } from "@/components/common/Toast";
 import { formatDateTime } from "@/lib/leads/format";
 import { DeliveryPill } from "@/components/form-relay/DeliveryPill";
-import { publicName, reviewFields } from "@/lib/forms/review";
+import { publicName, reviewFields } from "@/lib/forms/reviewFields";
 import type { SubmissionListItem } from "@/lib/forms/types";
 
 export function ReviewPill({ status }: { status: SubmissionListItem["review_status"] }) {

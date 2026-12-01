@@ -143,3 +143,15 @@ describe("review email", () => {
     expect(e.html).not.toContain("Publish on my website");
   });
 });
+
+describe("bundling", () => {
+  // The Forms inbox is a client component. review.ts loads node:crypto (signed links),
+  // which webpack cannot bundle for the browser: the c6f0572 deploy failed on exactly this.
+  it("keeps the inbox on the browser-safe module", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["components/form-relay/SubmissionDrawer.tsx", "components/form-relay/SubmissionsInbox.tsx"]) {
+      expect(readFileSync(f, "utf8"), f).not.toMatch(/from "@\/lib\/forms\/review"/);
+    }
+    expect(readFileSync("lib/forms/reviewFields.ts", "utf8")).not.toMatch(/from "node:|require\("node:/);
+  });
+});
