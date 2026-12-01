@@ -11,6 +11,7 @@ function roleValue(role: ContextualRole, ctx: NotifyContext): string | null {
     case "feedback_submitter": return ctx.feedback?.user_id ?? null;
     case "mailbox_owner": return ctx.mailbox?.user_id ?? null;
     case "contract_creator": return ctx.contract?.created_by ?? null;
+    case "hitlist_closer": return ctx.hitlistCloser?.user_id ?? null;
     default: return null;
   }
 }

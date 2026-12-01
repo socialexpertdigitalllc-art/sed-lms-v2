@@ -90,6 +90,16 @@ export const NOTIFICATION_EVENTS = [
     timingMode: "none",
   },
   {
+    key: "hitlist_assigned",
+    label: "HitList lead assigned to you",
+    description: "An admin assigned one or more HitList leads to a closer.",
+    defaultLeadTimeMinutes: 0,
+    hasTiming: false,
+    bell: "general",
+    availableRoles: ["hitlist_closer"],
+    timingMode: "none",
+  },
+  {
     key: "website_in_review",
     label: "Website waiting for review",
     description: "A new website was published and waits for a developer to check it and finalize it. Sales don't see the link until then.",

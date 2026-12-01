@@ -49,6 +49,9 @@ const ROLE_LABEL: Record<string, string> = {
   ticket_assignee: "Ticket assignee",
   ticket_creator: "Ticket creator",
   feedback_submitter: "Feedback submitter",
+  mailbox_owner: "Mailbox owner",
+  contract_creator: "Contract creator",
+  hitlist_closer: "Assigned closer (HitList)",
 };
 
 function toggleIn(list: string[], value: string): string[] {

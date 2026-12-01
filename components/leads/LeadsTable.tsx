@@ -45,6 +45,9 @@ import { LEAD_ZONES, UNKNOWN_ZONE_LABEL } from "@/lib/geo/timezones";
 import { LINE_LABEL, LINE_UNSET } from "@/lib/hitlist/line";
 import { LineTypeToggle } from "./LineTypeToggle";
 import { useLineTypes } from "@/hooks/useLineTypes";
+import { useHitlistClosers } from "@/hooks/useHitlistClosers";
+import { CloserPicker } from "./CloserPicker";
+import type { Closer, HitlistAssignees } from "@/lib/hitlist/closers";
 import { DeadlineTimer } from "./DeadlineTimer";
 import { useSitesInReview } from "@/hooks/useSitesInReview";
 import { useViewState } from "@/hooks/useViewState";
@@ -70,7 +73,7 @@ import { HitStarButton, HitStars, HitPriorityPopover, STAR_LEVELS, starsLabel } 
 import { useHitlist } from "@/hooks/useHitlist";
 import type { HitlistMap } from "@/lib/hitlist/store";
 
-const LEADS_DEFAULTS = { q: "", status: "All", agent: "", type: "", platform: "", fu: "", region: "", tzone: "", tags: "", hit: "", line: "", month: "", from: "", to: "", scope: "", sort: "created_at:desc", page: "0", size: "15" };
+const LEADS_DEFAULTS = { q: "", status: "All", agent: "", type: "", platform: "", fu: "", region: "", tzone: "", tags: "", hit: "", line: "", closer: "", month: "", from: "", to: "", scope: "", sort: "created_at:desc", page: "0", size: "15" };
 // The HitList tab: the same table, highest priority first.
 const HITLIST_DEFAULTS = { ...LEADS_DEFAULTS, sort: "hitlist:desc" };
 const SORT_PRESETS = ["created_at:desc", "follow_up_time:asc", "rating:desc", "business_name:asc", "hitlist:desc"];
@@ -89,6 +92,8 @@ export function LeadsTable({
   hitlist,
   canManageHitlist = false,
   mode = "leads",
+  hitlistAssignees,
+  closers = [],
 }: {
   leads: Lead[];
   agentNameById: Record<string, string>;
@@ -110,6 +115,10 @@ export function LeadsTable({
   canManageHitlist?: boolean;
   /** "hitlist" = the HitList tab: only hit-listed leads, by priority. */
   mode?: "leads" | "hitlist";
+  /** HitList lead id → assigned closer (lib/hitlist/closers.ts). */
+  hitlistAssignees?: HitlistAssignees;
+  /** The Closing department, for the assign picker (HitList managers only). */
+  closers?: Closer[];
 }) {
   const isHitlistPage = mode === "hitlist";
   const canViewHit = hitlist !== undefined;
@@ -118,6 +127,12 @@ export function LeadsTable({
   const { map: hitMap, setPriority: setHit } = useHitlist(hitlist);
   // The HitList's Direct Line tag: one click, for anyone who sees the HitList.
   const { lineOf, setLine } = useLineTypes(leads);
+  // HitList leads assigned to closers: admins assign (one click or in bulk), everyone filters.
+  const { map: closerMap, assign: assignCloser } = useHitlistClosers(hitlistAssignees);
+  const closerName = useCallback(
+    (id: string | null | undefined) => (id ? closers.find((c) => c.id === id)?.name ?? agentNameById[id] ?? null : null),
+    [closers, agentNameById],
+  );
 
   // The priority popup (admin's empty-star click). Local state only, so it
   // opens on the click itself — no request before it shows.
@@ -150,7 +165,7 @@ export function LeadsTable({
   const canAssign = has("leads.assign");
   const canDelete = has("leads.delete");
   // Taggers get the bulk bar too, so they can apply tags to many leads at once.
-  const canBulk = canChangeStatus || canAssign || canDelete || canExport || canManageTags;
+  const canBulk = canChangeStatus || canAssign || canDelete || canExport || canManageTags || (isHitlistPage && canManageHit);
 
   function exportCsv() {
     const rows = table.getFilteredRowModel().rows.map((r) => leadCsvRow(r.original, agentNameById));
@@ -200,6 +215,8 @@ export function LeadsTable({
   const hitSel = useMemo(() => (canViewHit && urlState.hit ? urlState.hit.split(",") : []), [canViewHit, urlState.hit]);
   // HitList tab: Direct Line / Not Direct Line / not set.
   const lineSel = useMemo(() => (canViewHit && isHitlistPage && urlState.line ? urlState.line.split(",") : []), [canViewHit, isHitlistPage, urlState.line]);
+  // HitList tab: the closer a lead is assigned to ("__none" = unassigned).
+  const closerSel = useMemo(() => (canViewHit && isHitlistPage && urlState.closer ? urlState.closer.split(",") : []), [canViewHit, isHitlistPage, urlState.closer]);
   // Timezone group of the lead's region (Eastern, Central…).
   const zoneSel = useMemo(() => (urlState.tzone ? urlState.tzone.split(",") : []), [urlState.tzone]);
   // A closer's table defaults to THEIR OWN leads; the team is opt-in behind
@@ -217,9 +234,9 @@ export function LeadsTable({
   // Any non-default filter — drives a visible "Clear filters" escape so a
   // persisted filter can never silently hide leads.
   const filtersActive =
-    q !== "" || status !== "All" || agent !== "" || type !== "" || urlState.platform !== "" || urlState.fu !== "" || urlState.region !== "" || urlState.tzone !== "" || urlState.tags !== "" || urlState.hit !== "" || urlState.line !== "" || urlState.month !== "" || urlState.from !== "" || urlState.to !== "" || teamScope;
+    q !== "" || status !== "All" || agent !== "" || type !== "" || urlState.platform !== "" || urlState.fu !== "" || urlState.region !== "" || urlState.tzone !== "" || urlState.tags !== "" || urlState.hit !== "" || urlState.line !== "" || urlState.closer !== "" || urlState.month !== "" || urlState.from !== "" || urlState.to !== "" || teamScope;
   const clearFilters = () =>
-    setUrlState({ q: "", status: "All", agent: "", type: "", platform: "", fu: "", region: "", tzone: "", tags: "", hit: "", line: "", month: "", from: "", to: "", scope: "", page: "0" });
+    setUrlState({ q: "", status: "All", agent: "", type: "", platform: "", fu: "", region: "", tzone: "", tags: "", hit: "", line: "", closer: "", month: "", from: "", to: "", scope: "", page: "0" });
   const sorting = useMemo<SortingState>(() => {
     const [id, dir] = sort.split(":");
     // A saved "hit list" sort means nothing without the hit list.
@@ -230,7 +247,7 @@ export function LeadsTable({
   // The Priority column shows on the HitList tab; on Leads it only carries
   // the filter and the sort (the star beside the name is the read-out).
   const columnVisibility = useMemo<VisibilityState>(
-    () => ({ ...(columnPrefs[tableKey] ?? {}), region: false, zone: false, tags: false, fu_status: false, platform: false, ...(isHitlistPage ? {} : { hitlist: false, line: false }) }),
+    () => ({ ...(columnPrefs[tableKey] ?? {}), region: false, zone: false, tags: false, fu_status: false, platform: false, ...(isHitlistPage ? {} : { hitlist: false, line: false, closer: false }) }),
     [columnPrefs, tableKey, isHitlistPage],
   );
   const columnFilters = useMemo<ColumnFiltersState>(() => {
@@ -245,8 +262,9 @@ export function LeadsTable({
     if (tagSel.length) f.push({ id: "tags", value: tagSel });
     if (hitSel.length) f.push({ id: "hitlist", value: hitSel });
     if (lineSel.length) f.push({ id: "line", value: lineSel });
+    if (closerSel.length) f.push({ id: "closer", value: closerSel });
     return f;
-  }, [status, agentSel, typeSel, platformSel, fuSel, regionSel, zoneSel, tagSel, hitSel, lineSel]);
+  }, [status, agentSel, typeSel, platformSel, fuSel, regionSel, zoneSel, tagSel, hitSel, lineSel, closerSel]);
 
   const scopedLeads = useMemo(
     () =>
@@ -325,6 +343,22 @@ export function LeadsTable({
     if (c.unknown) opts.push({ value: "unknown", label: UNKNOWN_ZONE_LABEL, count: c.unknown });
     return opts;
   }, [leads]);
+
+  // Closer filter: the closers who have HitList leads, with counts, and "Unassigned".
+  const closerOptions = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const l of leads) {
+      if (!hitMap[l.id]) continue;
+      const k = closerMap[l.id] ?? "__none";
+      c[k] = (c[k] ?? 0) + 1;
+    }
+    const opts = Object.entries(c)
+      .filter(([k]) => k !== "__none")
+      .map(([value, count]) => ({ value, label: closerName(value) ?? "Unknown closer", count }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    opts.push({ value: "__none", label: "Unassigned", count: c.__none ?? 0 });
+    return opts;
+  }, [leads, hitMap, closerMap, closerName]);
 
   const lineCounts = useMemo(() => {
     const c: Record<string, number> = { direct: 0, not_direct: 0, [LINE_UNSET]: 0 };
@@ -552,6 +586,28 @@ export function LeadsTable({
             },
           } as ColumnDef<Lead>,
           {
+            // The HitList lead's closer: admins assign with one click
+            // (lib/hitlist/closers.ts); everyone sees the name. On Leads it's hidden.
+            id: "closer",
+            header: "Closer",
+            accessorFn: (row) => closerMap[row.id] ?? "__none",
+            filterFn: (row, id, value: string[]) => !value?.length || value.includes(row.getValue<string>(id)),
+            enableSorting: false,
+            cell: (c) => {
+              const id = closerMap[c.row.original.id] ?? null;
+              return (
+                <CloserPicker
+                  closerId={id}
+                  closerName={closerName(id)}
+                  closers={closers}
+                  canAssign={canManageHit && Boolean(hitMap[c.row.original.id])}
+                  businessName={c.row.original.business_name}
+                  onAssign={(closer, name) => void assignCloser([c.row.original.id], closer, name)}
+                />
+              );
+            },
+          } as ColumnDef<Lead>,
+          {
             // The HitList's Direct Line tag: two pills, one click, for anyone
             // who sees the HitList (lib/hitlist/line.ts). On Leads it's hidden.
             id: "line",
@@ -687,7 +743,7 @@ export function LeadsTable({
         ),
       },
     ],
-    [agentNameById, canChangeStatus, canFollowUp, canSiteAgent, canBulk, canViewTags, tagById, sentContractSet, router, canViewHit, canManageHit, hitMap, setHit, lineOf, setLine, isDeveloper, sentIds, sitesInReview]
+    [agentNameById, canChangeStatus, canFollowUp, canSiteAgent, canBulk, canViewTags, tagById, sentContractSet, router, canViewHit, canManageHit, hitMap, setHit, lineOf, setLine, isDeveloper, sentIds, sitesInReview, closerMap, closerName, closers, assignCloser]
   );
 
   const table = useReactTable({
@@ -846,6 +902,14 @@ export function LeadsTable({
             ]}
             selected={hitSel}
             onChange={(next) => setUrlState({ hit: next.join(","), page: "0" })}
+          />
+        )}
+        {canViewHit && isHitlistPage && (
+          <MultiSelect
+            label="Closer"
+            options={closerOptions}
+            selected={closerSel}
+            onChange={(next) => setUrlState({ closer: next.join(","), page: "0" })}
           />
         )}
         {canViewHit && isHitlistPage && (
@@ -1059,6 +1123,16 @@ export function LeadsTable({
           tags={ownTagList}
           can={{ status: canChangeStatus, assign: canAssign, archive: canDelete, export: canExport, tag: canManageTags }}
           onClear={() => setRowSelection({})}
+          closerAssign={
+            isHitlistPage && canManageHit
+              ? {
+                  closers,
+                  onAssign: async (closer, name) => {
+                    if (await assignCloser(selectedIds, closer, name)) setRowSelection({});
+                  },
+                }
+              : undefined
+          }
         />
       )}
     </div>
