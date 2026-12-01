@@ -1,8 +1,10 @@
 // lib/forms/parse.ts
 import type { PayloadField } from "@/lib/forms/types";
 
-/** Web3forms-compatible reserved field names. Everything else is payload. */
-export const RESERVED_KEYS = ["access_key", "subject", "from_name", "redirect", "botcheck", "replyto", "ccemail"] as const;
+/** Web3forms-compatible reserved field names, plus form_kind ("review" makes a
+ *  submission a review that waits for the client's approval, lib/forms/review.ts).
+ *  Everything else is payload. */
+export const RESERVED_KEYS = ["access_key", "subject", "from_name", "redirect", "botcheck", "replyto", "ccemail", "form_kind"] as const;
 export type ReservedKey = (typeof RESERVED_KEYS)[number];
 export type Reserved = Record<ReservedKey, string>;
 
@@ -15,7 +17,7 @@ const tooLarge: ParseResult = { ok: false, status: 400, message: "Payload too la
 const invalid: ParseResult = { ok: false, status: 400, message: "Invalid request body" };
 
 function emptyReserved(): Reserved {
-  return { access_key: "", subject: "", from_name: "", redirect: "", botcheck: "", replyto: "", ccemail: "" };
+  return { access_key: "", subject: "", from_name: "", redirect: "", botcheck: "", replyto: "", ccemail: "", form_kind: "" };
 }
 
 /** Pure core: ordered (key, value) pairs → reserved + payload, with caps. */

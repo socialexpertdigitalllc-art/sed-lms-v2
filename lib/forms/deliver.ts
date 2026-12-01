@@ -11,6 +11,7 @@ import { leadRegion, UNKNOWN_REGION } from "@/lib/geo/regions";
 import { timezoneOfState, DEFAULT_FORM_TIMEZONE } from "@/lib/geo/timezones";
 import { isEmailAddress } from "@/lib/forms/parse";
 import { CLAIM_STALE_MS } from "@/lib/forms/types";
+import { mintReviewToken, reviewDecisionUrl, reviewFields } from "@/lib/forms/review";
 import type { FormEndpointRow, FormSubmissionRow } from "@/lib/forms/types";
 
 /** Seam so tests never touch SMTP. */
@@ -116,6 +117,17 @@ async function deliverClaimed(
   const leadState = lead ? leadRegion({ business_phone: lead.business_phone, custom_area: lead.custom_area }) : UNKNOWN_REGION;
   const timeZone = endpoint.timezone?.trim() || timezoneOfState(leadState) || DEFAULT_FORM_TIMEZONE;
 
+  // A review leads with Publish / Don't publish (signed links, lib/forms/review.ts).
+  // No signing secret on this server → a plain email; staff decide in the inbox.
+  const reviewToken = submission.review_status ? mintReviewToken(submission.id) : null;
+  const review = reviewToken
+    ? {
+        publishUrl: reviewDecisionUrl(submission.id, reviewToken, "publish"),
+        declineUrl: reviewDecisionUrl(submission.id, reviewToken, "decline"),
+        rating: reviewFields(submission.payload ?? []).rating,
+      }
+    : null;
+
   const built = buildFormEmail({
     endpointName: endpoint.name,
     subject: submission.subject || `New form submission from ${endpoint.name}`,
@@ -125,6 +137,7 @@ async function deliverClaimed(
     submitterName: submission.submitter_name,
     submitterEmail: submission.submitter_email,
     timeZone,
+    review,
   });
   const fromName = `${(submission.submitter_name || endpoint.name).replace(/["\\\r\n]/g, "")} via SED LMS`;
   const msg: SendMailOptions = {
@@ -153,7 +166,7 @@ async function deliverClaimed(
       "form_submission_received",
       { leadId: submission.lead_id, lead },
       {
-        title: `New form submission — ${endpoint.name}`,
+        title: submission.review_status ? `New review to approve — ${endpoint.name}` : `New form submission — ${endpoint.name}`,
         body: previewLine(submission.payload ?? []) || built.subject,
         dedupKey: `form_submission:${submission.id}`,
         targetUrl: `/forms?submission=${submission.id}`,
