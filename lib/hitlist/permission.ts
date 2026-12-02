@@ -1,5 +1,5 @@
 /**
- * "View HitList Leads" (migration 0104): once a lead is on the HitList only
+ * "View HitList Leads" (migration 0105): once a lead is on the HitList only
  * people with this permission see it, anywhere in the LMS. Safe to import in
  * the browser; the server-side checks are in ./visibility.ts.
  */

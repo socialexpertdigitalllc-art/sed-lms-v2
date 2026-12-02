@@ -190,8 +190,8 @@ describe("the Dashboard's stand-in rows", () => {
   });
 });
 
-describe("migration 0104", () => {
-  const sql = readFileSync(path.resolve(__dirname, "../supabase/migrations/0104_hitlist_lead_visibility.sql"), "utf8");
+describe("migration 0105", () => {
+  const sql = readFileSync(path.resolve(__dirname, "../supabase/migrations/0105_hitlist_lead_visibility.sql"), "utf8");
 
   it("adds the permission and gives it to Admin, Closing and Tech — not Sales", () => {
     expect(sql).toMatch(/'hitlist\.view_leads',\s*'View HitList Leads'/);

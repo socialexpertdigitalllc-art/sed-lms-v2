@@ -11,7 +11,7 @@ import type { FollowUpLive } from "@/lib/leads/liveSource";
 
 /**
  * The Dashboard keeps counting a person's HitList leads after they stop being
- * able to see them ("View HitList Leads", migration 0104): the database hands
+ * able to see them ("View HitList Leads", migration 0105): the database hands
  * back the same leads, follow-ups and tickets as anonymous rows — no name,
  * email or address, the phone cut to its area code, ids replaced by stand-ins
  * — which the Dashboard adds to its numbers and nowhere else.
@@ -43,7 +43,7 @@ const TABLES = new Set(["leads", "lead_follow_ups", "lead_tickets"]);
 
 async function load(): Promise<Raw> {
   const { data, error } = await createClient().rpc("my_hidden_hitlist_stats");
-  // Before migration 0104 the function doesn't exist: nothing to add.
+  // Before migration 0105 the function doesn't exist: nothing to add.
   if (error) throw new Error(error.message);
   return data as Raw;
 }

@@ -1,4 +1,4 @@
--- 0104_hitlist_lead_visibility.sql — "View HitList Leads".
+-- 0105_hitlist_lead_visibility.sql — "View HitList Leads".
 --
 -- Once a lead is on the HitList, only people with hitlist.view_leads see it:
 -- not on the Leads page, the lead's own page, follow-ups, tickets, search,

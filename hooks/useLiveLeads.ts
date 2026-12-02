@@ -148,11 +148,11 @@ const SERVER_SNAPSHOT = { status: "idle", leads: [], error: null, fromCache: fal
 
 /**
  * Bumped when the database's rule for WHICH leads a person sees changes
- * without their permissions changing (0104: HitList leads hidden without
+ * without their permissions changing (0105: HitList leads hidden without
  * hitlist.view_leads). Part of the saved copy's fingerprint, so a copy saved
  * under the old rule is never shown — the first visit reloads from scratch.
  */
-const VISIBILITY_RULES = "rules:0104";
+const VISIBILITY_RULES = "rules:0105";
 
 function useLiveEngine<R extends LiveRow>(
   make: (userId: string, fingerprint: string) => LiveSync<R>,

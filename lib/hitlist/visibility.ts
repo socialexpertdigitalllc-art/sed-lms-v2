@@ -5,7 +5,7 @@ import { VIEW_HITLIST_LEADS, seesHitlistLeads } from "./permission";
 type Admin = ReturnType<typeof createAdminClient>;
 
 /**
- * "View HitList Leads" (migration 0104). Once a lead is on the HitList only
+ * "View HitList Leads" (migration 0105). Once a lead is on the HitList only
  * people with this permission see it, anywhere in the LMS; off the HitList it
  * is visible again under the usual rules.
  *
