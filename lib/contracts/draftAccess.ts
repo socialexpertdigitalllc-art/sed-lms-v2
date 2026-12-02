@@ -10,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { exportPdf } from "@/lib/google/drive";
 import type { ContractRow } from "./types";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 export type DraftAccess =
   | { ok: true; userId: string; admin: SupabaseClient; contract: ContractRow }
@@ -28,6 +29,7 @@ export async function editableDraft(id: string): Promise<DraftAccess> {
   const { data: c } = await admin.from("contracts").select("*").eq("id", id).maybeSingle();
   if (!c) return fail("Contract not found", 404);
   const contract = c as ContractRow;
+  if (contract.lead_id && (await isLeadHidden(admin, perms, contract.lead_id))) return fail("Contract not found", 404);
   if (contract.status !== "draft") return fail("This contract was already sent — it can't be changed. Create a new one instead.", 409);
   return { ok: true, userId: user.id, admin, contract };
 }

@@ -13,6 +13,7 @@ import { parsePaymentPlan, isPaidInFull, type PaymentPlan } from "@/lib/contract
 import { docToBlocks, buildEditRequests, placePaymentTerms } from "@/lib/contracts/docEdit";
 import { checkPdfUpload, filePart } from "@/lib/contracts/upload";
 import type { Lead } from "@/lib/leads/types";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 export const runtime = "nodejs";
 
@@ -59,6 +60,7 @@ export async function POST(req: Request) {
 
   const { data: leadRaw } = await admin.from("leads").select("*").eq("id", input.lead_id).is("deleted_at", null).maybeSingle();
   if (!leadRaw) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (await isLeadHidden(admin, perms, input.lead_id)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   const lead = leadRaw as Lead;
 
   const { data: profile } = await admin.from("profiles").select("display_name").eq("id", user.id).maybeSingle();

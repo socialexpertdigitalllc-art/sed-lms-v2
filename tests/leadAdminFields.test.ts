@@ -14,6 +14,7 @@ const holder = vi.hoisted(() => ({
   isAdmin: false,
   before: {} as Record<string, unknown>,
   updated: null as Record<string, unknown> | null,
+  onHitlist: false,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -27,7 +28,13 @@ vi.mock("@/lib/template-engine/forceResolve", () => ({ cancelGenerationsForLeads
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () =>
     ({
-      from: () => {
+      from: (table: string) => {
+        if (table === "lead_hitlist") {
+          const row = holder.onHitlist ? { lead_id: "lead-1" } : null;
+          const h: Record<string, unknown> = {};
+          Object.assign(h, { select: () => h, eq: () => h, maybeSingle: async () => ({ data: row, error: null }) });
+          return h;
+        }
         const chain: Record<string, unknown> = {};
         Object.assign(chain, {
           select: () => chain,
@@ -57,6 +64,7 @@ beforeEach(() => {
   holder.perms = new Set(["leads.edit", "leads.view_all", "leads.assign"]);
   holder.isAdmin = false;
   holder.updated = null;
+  holder.onHitlist = false;
   holder.before = {
     id: "lead-1",
     agent_id: "11111111-1111-4111-8111-111111111111",
@@ -106,5 +114,22 @@ describe("no_email leads accept an address later", () => {
     const res = await patch({ business_email: "hi@acme.test", no_email: false });
     expect(res.status).toBe(200);
     expect(holder.updated).toMatchObject({ business_email: "hi@acme.test", no_email: false });
+  });
+});
+
+describe("HitList leads (View HitList Leads)", () => {
+  it("a lead on the HitList can't be edited by someone without the permission — it doesn't exist for them", async () => {
+    holder.onHitlist = true;
+    const res = await patch({ business_name: "Renamed" });
+    expect(res.status).toBe(404);
+    expect(holder.updated).toBeNull();
+  });
+
+  it("with View HitList Leads it can", async () => {
+    holder.onHitlist = true;
+    holder.perms = new Set(["leads.edit", "leads.view_all", "hitlist.view_leads"]);
+    const res = await patch({ business_name: "Renamed" });
+    expect(res.status).toBe(200);
+    expect(holder.updated).toMatchObject({ business_name: "Renamed" });
   });
 });

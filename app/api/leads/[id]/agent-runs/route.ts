@@ -13,6 +13,7 @@ import { composeRunOptions, parseRunOptions } from "@/lib/site-agent/options";
 import { agentPanelContext, defaultModelFrom, getAgentDefaults, insertAgentRun } from "@/lib/site-agent/settings";
 import { minimaxClaim, resolveMinimaxChoice, runClaimedMinimax } from "@/lib/site-agent/minimaxRunner";
 import { currentSiteLink } from "@/lib/leads/siteReview";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 export const runtime = "nodejs";
 // fetchLiveSiteZip can take a while on a slow DA archive.
@@ -50,6 +51,7 @@ export async function POST(req: Request, ctx: Ctx) {
     .is("deleted_at", null)
     .maybeSingle();
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (await isLeadHidden(admin, perms, leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   // The site the developer is working on: the one waiting for review first,
   // else the finished link (lib/leads/siteReview.ts).
@@ -149,6 +151,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   if (!ALLOWED_PERMS.some((p) => perms.has(p))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const admin = createAdminClient();
+  if (await isLeadHidden(admin, perms, leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   const { data, error } = await admin
     .from("site_agent_runs")
     .select("id, status, site_host, files, summary, error, created_by, created_at, updated_at")

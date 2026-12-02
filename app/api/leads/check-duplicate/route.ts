@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { findCollisions, type DupRow } from "@/lib/leads/duplicate";
+import { hiddenLeadIds } from "@/lib/hitlist/visibility";
 import { z } from "zod";
 
 const schema = z.object({
@@ -32,6 +33,8 @@ export async function POST(req: Request) {
     .select("id, business_name, business_phone, business_email, agent_id")
     .is("deleted_at", null);
 
+  // A HitList lead this person can't see still blocks a duplicate, anonymously.
+  const hidden = await hiddenLeadIds(admin, perms);
   const ownerIds = [...new Set((leads ?? []).map((l) => l.agent_id).filter(Boolean))];
   const { data: profs } = await admin
     .from("profiles")
@@ -46,6 +49,7 @@ export async function POST(req: Request) {
     email: l.business_email,
     owner: l.agent_id,
     ownerName: l.agent_id ? nameById.get(l.agent_id) ?? null : null,
+    hidden: hidden.has(l.id),
   }));
 
   return NextResponse.json({ collisions: findCollisions(parsed.data, rows, user.id) });

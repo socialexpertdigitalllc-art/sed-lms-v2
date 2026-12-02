@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getUserPermissions } from "@/lib/permissions/resolver";
+import { hitlistedAmong, seesHitlistLeads } from "@/lib/hitlist/visibility";
 
 const BASE_COLUMNS = "id, event_key, lead_id, target_url, title, body, created_at, read_at, bell";
 
@@ -38,5 +41,14 @@ export async function GET(req: Request) {
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-  return NextResponse.json({ notifications: data ?? [] });
+  // Notifications about a lead that has since gone onto the HitList stay out
+  // of sight for people who can't see HitList leads ("View HitList Leads").
+  let rows = (data ?? []) as unknown as { lead_id: string | null }[];
+  const leadIds = rows.map((n) => n.lead_id).filter((x): x is string => Boolean(x));
+  if (leadIds.length && !seesHitlistLeads(await getUserPermissions(user.id))) {
+    const hidden = await hitlistedAmong(createAdminClient(), leadIds);
+    if (hidden.size) rows = rows.filter((n) => !(n.lead_id && hidden.has(n.lead_id)));
+  }
+
+  return NextResponse.json({ notifications: rows });
 }

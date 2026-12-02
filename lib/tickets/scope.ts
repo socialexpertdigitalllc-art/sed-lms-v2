@@ -1,8 +1,11 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { hiddenLeadIds } from "@/lib/hitlist/visibility";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-export type TicketScope = { all: true } | { all: false; leadIds: Set<string> };
+/** `hidden`: HitList leads the user can't see ("View HitList Leads") — their
+ *  tickets are out of scope whatever else applies. */
+export type TicketScope = ({ all: true } | { all: false; leadIds: Set<string> }) & { hidden?: Set<string> };
 
 /**
  * Resolve which tickets a user may see. With `tickets.view_all` the whole
@@ -14,13 +17,15 @@ export async function allowedTicketScope(
   userId: string,
   perms: Set<string>
 ): Promise<TicketScope> {
-  if (perms.has("tickets.view_all")) return { all: true };
+  const hidden = await hiddenLeadIds(admin, perms);
+  const extra = hidden.size ? { hidden } : {};
+  if (perms.has("tickets.view_all")) return { all: true, ...extra };
   const { data } = await admin
     .from("leads")
     .select("id")
     .eq("agent_id", userId)
     .is("deleted_at", null);
-  return { all: false, leadIds: new Set((data ?? []).map((l) => l.id as string)) };
+  return { all: false, leadIds: new Set((data ?? []).map((l) => l.id as string).filter((id) => !hidden.has(id))), ...extra };
 }
 
 export function ticketInScope(
@@ -28,6 +33,7 @@ export function ticketInScope(
   userId: string,
   scope: TicketScope
 ): boolean {
+  if (scope.hidden?.has(t.lead_id)) return false;
   if (scope.all) return true;
   return (t.created_by !== null && t.created_by === userId) || scope.leadIds.has(t.lead_id);
 }
@@ -42,5 +48,6 @@ export function canActOnTicket(
   userId: string,
   scope: TicketScope
 ): boolean {
+  if (scope.hidden?.has(t.lead_id)) return false;
   return ticketInScope(t, userId, scope) || t.assigned_to === userId;
 }

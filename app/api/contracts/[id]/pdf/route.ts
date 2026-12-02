@@ -7,6 +7,7 @@ import { signatureRenderArgs } from "@/lib/contracts/pdf";
 import { editableDraft, storeContractPdf } from "@/lib/contracts/draftAccess";
 import { checkPdfUpload, filePart } from "@/lib/contracts/upload";
 import type { ContractRow } from "@/lib/contracts/types";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 export const runtime = "nodejs";
 
@@ -24,6 +25,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { data: c } = await admin.from("contracts").select("*").eq("id", id).maybeSingle();
   if (!c) return NextResponse.json({ error: "Contract not found" }, { status: 404 });
   const contract = c as ContractRow;
+  // On a HitList lead this person can't see ("View HitList Leads").
+  if (contract.lead_id && (await isLeadHidden(admin, perms, contract.lead_id))) {
+    return NextResponse.json({ error: "Contract not found" }, { status: 404 });
+  }
 
   // Any contract with a stored PDF (Google-generated draft, or a sent contract)
   // serves the retained file; react-pdf drafts render live from the snapshot.

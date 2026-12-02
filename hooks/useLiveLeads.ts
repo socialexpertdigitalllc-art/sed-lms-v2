@@ -146,12 +146,20 @@ export function syncLeadsNow(opts: { tags?: boolean } = {}): void {
 
 const SERVER_SNAPSHOT = { status: "idle", leads: [], error: null, fromCache: false } as const;
 
+/**
+ * Bumped when the database's rule for WHICH leads a person sees changes
+ * without their permissions changing (0104: HitList leads hidden without
+ * hitlist.view_leads). Part of the saved copy's fingerprint, so a copy saved
+ * under the old rule is never shown — the first visit reloads from scratch.
+ */
+const VISIBILITY_RULES = "rules:0104";
+
 function useLiveEngine<R extends LiveRow>(
   make: (userId: string, fingerprint: string) => LiveSync<R>,
 ): LiveSnapshot<R> & { retry: () => void } {
   const userId = useViewScope();
   const { all } = usePermissions();
-  const fingerprint = useMemo(() => permissionFingerprint(all), [all]);
+  const fingerprint = useMemo(() => permissionFingerprint([...all, VISIBILITY_RULES]), [all]);
   const engine = useMemo(
     () => (typeof window === "undefined" ? null : make(userId, fingerprint)),
     [make, userId, fingerprint],

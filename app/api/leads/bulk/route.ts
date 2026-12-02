@@ -10,6 +10,7 @@ import { cancelGenerationsForLeads } from "@/lib/template-engine/forceResolve";
 import { bulkRecordStatusChanges } from "@/lib/leads/statusEvents";
 import { kickLeadDomainChecks } from "@/lib/domains/leadCheck";
 import { isAdminMember } from "@/lib/permissions/isAdminMember";
+import { hiddenLeadIds } from "@/lib/hitlist/visibility";
 
 const schema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(500),
@@ -31,12 +32,18 @@ export async function POST(req: Request) {
 
   const parsed = schema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Invalid input", issues: parsed.error.issues }, { status: 422 });
-  const { ids, action, value } = parsed.data;
+  const { ids: requested, action, value } = parsed.data;
 
   const perms = await getUserPermissions(user.id);
   if (!perms.has(PERM[action])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const admin = createAdminClient();
+
+  // HitList leads this person can't see ("View HitList Leads") are left out,
+  // exactly as if they had not been selected.
+  const hidden = await hiddenLeadIds(admin, perms);
+  const ids = hidden.size ? requested.filter((id) => !hidden.has(id)) : requested;
+  if (!ids.length) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   // Bulk tag: ADD the caller's own tags to every selected lead (never a replace,
   // never touches the `leads` table). Branches out before the leads.update below.

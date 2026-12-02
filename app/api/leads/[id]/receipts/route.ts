@@ -7,6 +7,7 @@ import { getReceiptSettings } from "@/lib/receipts/settings";
 import { renderReceiptPdf } from "@/lib/receipts/ReceiptDocument";
 import { storeReceiptPdf } from "@/lib/receipts/storage";
 import type { ReceiptRow } from "@/lib/receipts/types";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 export const runtime = "nodejs";
 
@@ -35,6 +36,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .is("deleted_at", null)
     .maybeSingle();
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (await isLeadHidden(admin, auth.perms, leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   // Totals are always recomputed here; the client's numbers are display-only.
   const totals = computeTotals(input.items, input.discount, input.tax_rate);

@@ -99,6 +99,7 @@ export const PERMISSIONS = [
   { key: "assistant.act", name: "Use SED AI Action Mode", category: "assistant", is_sensitive: true },
   { key: "assistant.actions.manage", name: "Manage SED AI Actions", category: "assistant", is_sensitive: true },
   { key: "hitlist.view", name: "View HitList", category: "hitlist" },
+  { key: "hitlist.view_leads", name: "View HitList Leads", category: "hitlist" },
   { key: "hitlist.manage", name: "Add / Remove HitList Leads", category: "hitlist", is_sensitive: true },
 ] as const;
 
