@@ -108,6 +108,12 @@ export async function updateSession(request: NextRequest) {
     // sweep called by the instrumentation poller. Neither has a session.
     path === "/api/forms/submit" ||
     path === "/api/forms/deliver" ||
+    // Customer reviews: the public read-only feed a client site renders, and
+    // the Publish / Don't publish page the client opens from the review email.
+    // The feed is keyed by the endpoint's public access_key; the page by a
+    // signed per-review token (lib/forms/review.ts). Neither has a session.
+    path === "/api/forms/reviews" ||
+    path.startsWith("/api/forms/reviews/") ||
     // Domain pipeline sweep (buy → DNS → hosting → SSL → go live): secret-
     // header auth, called by the instrumentation poller with no session.
     path === "/api/domains/process" ||

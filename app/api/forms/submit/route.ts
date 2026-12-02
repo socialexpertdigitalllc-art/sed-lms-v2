@@ -5,6 +5,7 @@ import { parseSubmissionRequest, extractSubmitter, isEmailAddress } from "@/lib/
 import { originHost, originAllowed, clientIp, gateSubmission, utcDayStart } from "@/lib/forms/gate";
 import { resolveSubject } from "@/lib/forms/email";
 import { deliverSubmission } from "@/lib/forms/deliver";
+import { isReviewKind } from "@/lib/forms/review";
 import type { FormEndpointRow, FormSpamReason, PayloadField } from "@/lib/forms/types";
 
 export const runtime = "nodejs";
@@ -114,6 +115,9 @@ export async function POST(req: Request) {
     is_spam: !verdict.ok,
     spam_reason: verdict.ok ? null : (verdict.reason as FormSpamReason),
     delivery_status: verdict.ok ? "pending" : "skipped",
+    // A review waits for the client's Publish (lib/forms/review.ts). Only set for
+    // reviews, so ordinary submissions never depend on migration 0104's columns.
+    ...(isReviewKind(reserved.form_kind) ? { review_status: "pending" as const } : {}),
   };
   const { data: inserted, error: insError } = await admin.from("form_submissions").insert(row).select("id").single();
   if (insError || !inserted) return fail(req, 500, "Could not store submission");
