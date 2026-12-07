@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { guard, guardError } from "@/lib/site-studio/service/guard";
 import { daConfigured, ensureWildcardDns, listSubdomains } from "@/lib/template-engine/directadmin";
 import { hostingerConfigured, listWebsites } from "@/lib/hostinger/client";
+import { listVpsSites, vpsConfigured, vpsSiteType } from "@/lib/vps/client";
 import { buildBoard, filterByView, type HostedSite, type TrackedRow } from "@/lib/site-studio/deploy/categorize";
 import { isProtectedDomain } from "@/lib/site-studio/deploy/protected";
 
@@ -34,7 +35,8 @@ const VIEWS = new Set(["all", "ready", "manual", "other", "live"]);
 // subdomain may take up to TTL to appear as "untracked" (its tracked DB row
 // shows immediately, which is what the board leads with anyway).
 const HOSTING_CACHE_TTL_MS = 60_000;
-let hostingCache: { at: number; subs: string[] | null; domains: HostedSite[] | null } | null = null;
+type Inventory = { subs: string[] | null; domains: HostedSite[] | null; vpsFailed: boolean };
+let hostingCache: ({ at: number } & Inventory) | null = null;
 
 /** The Live tab is what the hosting actually SERVES — every website on the
  *  plan (with its type, so WordPress sites get no file actions), not the
@@ -48,18 +50,34 @@ async function listHostedSites(): Promise<HostedSite[] | null> {
     .map((w) => ({ domain: w.domain.toLowerCase(), siteType: w.website_type ?? null }));
 }
 
-async function fetchHostingInventory(): Promise<{ subs: string[] | null; domains: HostedSite[] | null }> {
+/** The VPS's sites, typed like Hostinger's (null = static files). */
+async function listVpsHostedSites(): Promise<HostedSite[] | null> {
+  const sites = await listVpsSites();
+  if (sites === null) return null;
+  return sites.map((s) => ({ domain: s.domain.toLowerCase(), siteType: vpsSiteType(s) }));
+}
+
+async function fetchHostingInventory(): Promise<Inventory> {
   const now = Date.now();
   if (hostingCache && now - hostingCache.at < HOSTING_CACHE_TTL_MS) {
     return hostingCache;
   }
-  const [subs, domains] = await Promise.all([
+  const [subs, hostinger, vps] = await Promise.all([
     daConfigured() ? listSubdomains() : Promise.resolve(null),
     hostingerConfigured() ? listHostedSites() : Promise.resolve(null),
+    vpsConfigured() ? listVpsHostedSites() : Promise.resolve(null),
   ]);
+  // One list of live domains; a domain on both hosts (mid-move) is listed once.
+  let domains: HostedSite[] | null = null;
+  if (hostinger !== null || vps !== null) {
+    const byDomain = new Map<string, HostedSite>();
+    for (const s of [...(hostinger ?? []), ...(vps ?? [])]) byDomain.set(s.domain, s);
+    domains = [...byDomain.values()];
+  }
+  const vpsFailed = vpsConfigured() && vps === null;
   // Don't cache a failed listing — retry on the next request instead.
-  if (subs !== null || domains !== null) hostingCache = { at: now, subs, domains };
-  return { subs, domains };
+  if (subs !== null || domains !== null) hostingCache = { at: now, subs, domains, vpsFailed };
+  return { subs, domains, vpsFailed };
 }
 
 /**
@@ -103,8 +121,8 @@ export async function GET(req: Request) {
   // `fast=1` = first-paint request: DB rows only, no hosting round-trips.
   // The client follows up with a full request that merges hosting truth.
   const fast = searchParams.get("fast") === "1";
-  const { subs, domains } = fast
-    ? { subs: null as string[] | null, domains: null as HostedSite[] | null }
+  const { subs, domains, vpsFailed } = fast
+    ? { subs: null as string[] | null, domains: null as HostedSite[] | null, vpsFailed: false }
     : await fetchHostingInventory();
 
   ensureWildcardOnce();
@@ -119,7 +137,8 @@ export async function GET(req: Request) {
   });
   const warnings: string[] = [];
   if (!fast && daConfigured() && subs === null) warnings.push("Could not list hosting subdomains — showing tracked rows only.");
-  if (!fast && hostingerConfigured() && domains === null) warnings.push("Could not list the hosted websites.");
+  if (!fast && (hostingerConfigured() || vpsConfigured()) && domains === null) warnings.push("Could not list the hosted websites.");
+  else if (!fast && vpsFailed) warnings.push("Could not list the VPS's websites — showing Hostinger's only.");
 
   return NextResponse.json({
     rows: filterByView(board, VIEWS.has(view) ? view : "all"),
@@ -131,7 +150,7 @@ export async function GET(req: Request) {
       live: board.filter((r) => r.category === "live").length,
     },
     daDomain,
-    hostingerConfigured: hostingerConfigured(),
+    hostingerConfigured: hostingerConfigured() || vpsConfigured(),
     hostingWarning: warnings.length ? warnings.join(" ") : null,
     hostingSynced: !fast,
   });

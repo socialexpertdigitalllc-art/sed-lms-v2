@@ -4,13 +4,18 @@ import {
   deployZipToWebsite,
   ensureSsl,
   ensureWebsite,
+  findWebsite,
   getWebsite,
+  hostingerConfigured,
   isStaticWebsite,
   listDomains,
   websiteTypeLabel,
-  type HostingerWebsite,
 } from "@/lib/hostinger/client";
+import { cloudflareConfigured, findZone } from "@/lib/cloudflare/client";
 import { botChallengeOf } from "@/lib/domains/botCheck";
+import { deployZipToVps, ensureVpsSite, ensureVpsSsl, isStaticVpsSite, vpsServerIp, vpsSiteTypeLabel, type VpsSite } from "@/lib/vps/client";
+import { pointDomainAtVps } from "@/lib/vps/dns";
+import { liveHostingTarget, vpsSiteFor, type LiveHosting } from "@/lib/vps/route";
 import { isProtectedDomain } from "./protected";
 import { snapshotSite } from "./snapshots";
 
@@ -19,8 +24,16 @@ import { snapshotSite } from "./snapshots";
  * shared by the deployments board (studio_deployments) and the v2 generation
  * route (template_generations) — each route only repoints its own rows.
  *
+ * Which hosting (lib/vps/route.ts): a domain already served by the VPS or by
+ * Hostinger stays where it is; a domain hosted nowhere yet goes to
+ * LIVE_HOSTING_TARGET (the VPS when configured). On the VPS the steps are the
+ * same, plus the domain's DNS (Cloudflare or Hostinger) is pointed at the VPS;
+ * the deploy is complete when it returns, and `settled` says the DNS was
+ * pointed too (otherwise the staging copy is kept).
+ *
  *   1. the target must be ours: already a website on the hosting, or an active
- *      domain registered on the Hostinger account;
+ *      domain registered on the Hostinger account (for the VPS: or a zone on
+ *      our Cloudflare account);
  *   2. a WordPress/Node site is refused — the archive deploy would erase it;
  *   3. the website is created if needed and its async setup awaited
  *      (still running → `pending`, nothing changed, safe to retry);
@@ -63,25 +76,45 @@ export type TransferStep = "target" | "hosting" | "read" | "deploy";
 export type PushResult =
   | {
       ok: true;
-      website: HostingerWebsite;
+      /** where the site now lives */
+      hosting: LiveHosting;
+      /** the site's folder on that server (the deployment row's docroot) */
+      docroot: string;
       /** The website was created by this transfer (it had no site before). */
       created: boolean;
-      /** Hostinger finished unpacking the files within the wait. */
+      /** Hostinger finished unpacking the files within the wait; on the VPS: the DNS was pointed at it. */
       settled: boolean;
       /** Storage path of the snapshot of what the domain served before. */
       snapshot: string | null;
       /** Set when the domain had a site but the snapshot could not be taken. */
       snapshotError: string | null;
       ssl: string | null;
+      /** VPS only: what happened to the domain's DNS (null on Hostinger). */
+      dns: string | null;
     }
   | { ok: false; status: 409 | 422 | 502; step: TransferStep; error: string; pending?: boolean };
 
-export async function pushStagingToDomain(input: {
-  admin: SupabaseClient;
-  sub: string;
-  domain: string;
-  nowIso: string;
-}): Promise<PushResult> {
+type PushInput = { admin: SupabaseClient; sub: string; domain: string; nowIso: string };
+
+export async function pushStagingToDomain(input: PushInput): Promise<PushResult> {
+  const { domain } = input;
+  const onVps = await vpsSiteFor(domain);
+  if (onVps === "error") {
+    return { ok: false, status: 502, step: "target", error: `${domain} is hosted on the VPS, which could not be reached — try again.` };
+  }
+  if (onVps) return pushToVps(input, onVps.site);
+  if (liveHostingTarget() === "vps") {
+    // a domain Hostinger already hosts stays there; only a new one goes to the VPS
+    const onHostinger = hostingerConfigured() ? await findWebsite(domain) : null;
+    if (onHostinger === "error") {
+      return { ok: false, status: 502, step: "target", error: "Could not reach Hostinger to check the domain — try again." };
+    }
+    if (!onHostinger) return pushToVps(input, null);
+  }
+  return pushToHostinger(input);
+}
+
+async function pushToHostinger(input: PushInput): Promise<PushResult> {
   const { admin, sub, domain, nowIso } = input;
 
   // 1–2. the target is ours and can take static files
@@ -163,7 +196,98 @@ export async function pushStagingToDomain(input: {
   // 7. HTTPS (background on Hostinger; never fails the transfer)
   const ssl = await ensureSsl(site.website).catch(() => null);
 
-  return { ok: true, website: site.website, created: site.created, settled: deployed.settled, snapshot, snapshotError, ssl };
+  return {
+    ok: true,
+    hosting: "hostinger",
+    docroot: site.website.root_directory,
+    created: site.created,
+    settled: deployed.settled,
+    snapshot,
+    snapshotError,
+    ssl,
+    dns: null,
+  };
+}
+
+/** Is a domain the VPS doesn't host yet ours to put a site on? */
+async function ownedForVps(domain: string): Promise<{ ok: true } | { ok: false; status: 422 | 502; error: string }> {
+  let unreadable = false;
+  if (hostingerConfigured()) {
+    const owned = await listDomains();
+    if (owned === null) unreadable = true;
+    else {
+      const reg = owned.find((d) => d.domain.toLowerCase() === domain);
+      if (reg && (reg.status ?? "").toLowerCase() === "active") return { ok: true };
+    }
+  }
+  if (cloudflareConfigured()) {
+    const zone = await findZone(domain);
+    if (zone === "error") unreadable = true;
+    else if (zone) return { ok: true };
+  }
+  if (unreadable) return { ok: false, status: 502, error: "Could not check who owns the domain (Hostinger/Cloudflare) — try again." };
+  return {
+    ok: false,
+    status: 422,
+    error: `${domain} is neither registered on the Hostinger account nor a zone on the Cloudflare account — add it to one of them first.`,
+  };
+}
+
+async function pushToVps(input: PushInput, existing: VpsSite | null): Promise<PushResult> {
+  const { admin, sub, domain, nowIso } = input;
+
+  // 1–2. the target is ours and can take static files
+  if (existing && !isStaticVpsSite(existing)) {
+    return {
+      ok: false,
+      status: 409,
+      step: "target",
+      error: `${domain} already hosts a ${vpsSiteTypeLabel(existing)} site on the VPS — transferring would erase it.`,
+    };
+  }
+  if (!existing) {
+    const owned = await ownedForVps(domain);
+    if (!owned.ok) return { ok: false, status: owned.status, step: "target", error: owned.error };
+  }
+
+  // 3. hosting ready (a static CloudPanel site; no async setup)
+  const site = await ensureVpsSite(domain);
+  if (!site.ok) return { ok: false, status: 502, step: "hosting", error: `Could not set up hosting for ${domain} on the VPS: ${site.message}` };
+  if (!isStaticVpsSite(site.site)) {
+    return { ok: false, status: 409, step: "target", error: `${domain} hosts a ${vpsSiteTypeLabel(site.site)} site — transferring would erase it.` };
+  }
+
+  // 4. the staging site's current files
+  const zip = await archiveDocroot(sub);
+  if (!zip) return { ok: false, status: 502, step: "read", error: "Could not read the current subdomain files to transfer." };
+
+  // 5. keep what the domain served before (restorable from the file history)
+  let snapshot: string | null = null;
+  let snapshotError: string | null = null;
+  if (!site.created) {
+    const snap = await snapshotSite(admin, `https://${domain}`, nowIso);
+    if (snap.ok) snapshot = snap.path;
+    else snapshotError = snap.message;
+  }
+
+  // 6. deploy (complete when it returns; the old files are backed up on the VPS)
+  const deployed = await deployZipToVps(domain, zip);
+  if (!deployed.ok) return { ok: false, status: 502, step: "deploy", error: `Could not write the site to ${domain}: ${deployed.message}` };
+
+  // 7. DNS at the VPS, then HTTPS — neither fails the transfer: the VPS keeps
+  //    retrying the certificate every 20 minutes once the DNS points at it
+  const pointed = await pointDomainAtVps(domain).catch((e: unknown) => ({ ok: false as const, message: String(e) }));
+  const dns = pointed.ok
+    ? pointed.changes > 0
+      ? `pointed at the VPS on ${pointed.via === "cloudflare" ? "Cloudflare" : "Hostinger DNS"} (${pointed.changes} change${pointed.changes === 1 ? "" : "s"})`
+      : "already points at the VPS"
+    : `not changed — ${pointed.message}. Point ${domain} (A record) at ${vpsServerIp()}.`;
+  if (!pointed.ok) console.warn(`[transfer] ${domain}: DNS ${dns}`);
+  const ssl = (await ensureVpsSsl(domain).catch(() => null))?.status ?? null;
+
+  // `settled` lets the caller delete the staging copy: only once the domain is
+  // pointed at the site — with the DNS left to a person, staging stays the fallback
+  return { ok: true, hosting: "vps", docroot: site.site.root, created: site.created, settled: pointed.ok, snapshot, snapshotError, ssl, dns };
 }
 
 /** Quick reachability probe — DNS/certificate provisioning is async, so a

@@ -31,7 +31,7 @@ const RECORD_COMMENT = "SED LMS: points the client site at Hostinger";
  *  - www: a CNAME to the apex (unproxied); A/AAAA at www are removed, since a
  *    CNAME cannot coexist with them.
  */
-export function planDns(domain: string, ip: string, records: DnsRecord[]): DnsPlan {
+export function planDns(domain: string, ip: string, records: DnsRecord[], comment: string = RECORD_COMMENT): DnsPlan {
   const apex = domain.toLowerCase();
   const www = `www.${apex}`;
   const plan: DnsPlan = { create: [], update: [], remove: [] };
@@ -41,7 +41,7 @@ export function planDns(domain: string, ip: string, records: DnsRecord[]): DnsPl
   const apexRecs = at(apex).filter((r) => ["A", "AAAA", "CNAME"].includes(r.type));
   const keep = apexRecs.find((r) => r.type === "A" && r.content === ip);
   const reusable = keep ?? apexRecs.find((r) => r.type === "A");
-  const wantApex: DnsRecordInput = { type: "A", name: apex, content: ip, proxied: false, comment: RECORD_COMMENT };
+  const wantApex: DnsRecordInput = { type: "A", name: apex, content: ip, proxied: false, comment };
   if (!reusable) plan.create.push(wantApex);
   else if (reusable.content !== ip || reusable.proxied) {
     plan.update.push({ id: reusable.id, rec: wantApex, from: `${reusable.type} ${reusable.content}${reusable.proxied ? " (proxied)" : ""}` });
@@ -53,7 +53,7 @@ export function planDns(domain: string, ip: string, records: DnsRecord[]): DnsPl
   // www
   const wwwRecs = at(www).filter((r) => ["A", "AAAA", "CNAME"].includes(r.type));
   const cname = wwwRecs.find((r) => r.type === "CNAME");
-  const wantWww: DnsRecordInput = { type: "CNAME", name: www, content: apex, proxied: false, comment: RECORD_COMMENT };
+  const wantWww: DnsRecordInput = { type: "CNAME", name: www, content: apex, proxied: false, comment };
   if (!cname) plan.create.push(wantWww);
   else if (cname.content.toLowerCase().replace(/\.$/, "") !== apex || cname.proxied) {
     plan.update.push({ id: cname.id, rec: wantWww, from: `CNAME ${cname.content}${cname.proxied ? " (proxied)" : ""}` });

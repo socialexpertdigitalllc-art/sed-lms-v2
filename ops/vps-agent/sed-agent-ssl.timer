@@ -1,0 +1,10 @@
+[Unit]
+Description=Every 20 minutes, issue SSL for VPS sites that are ready
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=20min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

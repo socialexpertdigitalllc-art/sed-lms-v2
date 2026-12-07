@@ -115,6 +115,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         settled: pushed.settled,
         snapshot: pushed.snapshot,
         ssl: pushed.ssl,
+        hosting: pushed.hosting,
+        dns: pushed.dns,
       },
     });
 
@@ -143,6 +145,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       snapshot: pushed.snapshot,
       snapshotError: pushed.snapshotError,
       ssl: pushed.ssl,
+      hosting: pushed.hosting,
+      dns: pushed.dns,
     });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

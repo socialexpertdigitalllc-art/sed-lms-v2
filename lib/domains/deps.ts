@@ -4,8 +4,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import * as cf from "@/lib/cloudflare/client";
 import * as hostinger from "@/lib/hostinger/client";
 import { findOrTrackStaging, goLiveOnDomain, recordSiteOnDomain } from "@/lib/site-studio/deploy/golive";
+import * as vps from "@/lib/vps/client";
+import { pointDomainAtVps } from "@/lib/vps/dns";
+import { liveHostingTarget } from "@/lib/vps/route";
 import { lookupA } from "./dns";
-import type { PipelineDeps } from "./pipeline";
+import type { PipelineDeps, VpsDeps } from "./pipeline";
 
 /**
  * Does the hosting server at `ip` serve `domain`? Hostinger answers a hosted
@@ -31,9 +34,15 @@ export function probeVhost(ip: string, domain: string): Promise<boolean | null> 
 /** Public A records via Cloudflare's DNS-over-HTTPS resolver. */
 export const resolvesTo = lookupA;
 
-/** Does the domain's Hostinger website already hold a site? A homepage in its
- *  folder means someone put one there. null = Hostinger couldn't be read. */
+/** Does the domain's website (on the VPS, else Hostinger) already hold a site?
+ *  A homepage in its folder means someone put one there. null = the hosting
+ *  couldn't be read. */
 export async function siteOnDomain(domain: string): Promise<boolean | null> {
+  if (vps.vpsConfigured()) {
+    const site = await vps.findVpsSite(domain);
+    if (site === "error") return null;
+    if (site) return vps.vpsSiteHasIndex(domain);
+  }
   const w = await hostinger.findWebsite(domain);
   if (w === "error") return null;
   if (!w) return false;
@@ -41,8 +50,26 @@ export async function siteOnDomain(domain: string): Promise<boolean | null> {
   return files ? hostinger.hasIndexPage(files) : null;
 }
 
+function realVpsDeps(): VpsDeps | undefined {
+  if (!vps.vpsConfigured()) return undefined;
+  return {
+    find: vps.findVpsSite,
+    isTarget: () => liveHostingTarget() === "vps",
+    onHostinger: async (domain) => {
+      if (!hostinger.hostingerConfigured()) return false;
+      const w = await hostinger.findWebsite(domain);
+      return w === "error" ? null : w !== null;
+    },
+    ensureSite: vps.ensureVpsSite,
+    ensureSsl: vps.ensureVpsSsl,
+    pointDns: pointDomainAtVps,
+    ip: vps.vpsServerIp,
+  };
+}
+
 export function realPipelineDeps(admin: SupabaseClient): PipelineDeps {
   return {
+    vps: realVpsDeps(),
     admin,
     cf: {
       getRegistrationStatus: cf.getRegistrationStatus,

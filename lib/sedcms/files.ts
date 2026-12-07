@@ -29,6 +29,18 @@ import {
   uploadDaFile,
 } from "@/lib/template-engine/directadmin";
 import { hostCandidates } from "@/lib/site-studio/deploy/liveFiles";
+import {
+  isStaticVpsSite,
+  listVpsDir,
+  makeVpsFolder,
+  moveVpsFile,
+  readVpsFile,
+  removeVpsFile,
+  statVpsFile,
+  writeVpsFile,
+  type VpsSite,
+} from "@/lib/vps/client";
+import { vpsSiteFor } from "@/lib/vps/route";
 import { isProtectedDomain, protectedDomains } from "@/lib/site-studio/deploy/protected";
 import type { Deadline } from "./deadline";
 import { MAX_FILE_BYTES, cmsPathAllowed } from "./paths";
@@ -39,9 +51,12 @@ import { MAX_FILE_BYTES, cmsPathAllowed } from "./paths";
  * Never the whole docroot (client sites reach 1.3 GB): one folder listing,
  * one read, one write at a time, through the hosts the LMS already uses —
  *   - staging subdomains ({sub}.DA_DOMAIN): DirectAdmin's file manager;
- *   - custom domains: Hostinger's File Browser, static websites only.
+ *   - custom domains on the VPS (lib/vps/route.ts): the VPS agent, static
+ *     sites only;
+ *   - other custom domains: Hostinger's File Browser, static websites only.
  * The branching is liveFiles.ts's: the staging check comes before the
- * protected-domain check (DA_DOMAIN is always protected), then Hostinger.
+ * protected-domain check (DA_DOMAIN is always protected), then the VPS, then
+ * Hostinger.
  *
  * Every path is checked with cmsPathAllowed before any request. Whether a file
  * exists, and that it is a plain file, comes from the folder listings (walked
@@ -399,6 +414,33 @@ function directAdminOps(sub: string, placement: TempPlacement): HostOps {
   };
 }
 
+/**
+ * The VPS agent: one mkdir makes every missing level; "outside" temporary
+ * files go to the site's private temp folder beside its web root ("~tmp/…"),
+ * and the agent computes a sha256 for the check.
+ */
+function vpsOps(domain: string, placement: TempPlacement): HostOps {
+  return {
+    listDir: (relDir, signal) => listVpsDir(domain, relDir, { signal }),
+    readFile: (relPath, maxBytes, signal) => readVpsFile(domain, relPath, maxBytes, { signal }),
+    makeDirs: (levels) => makeVpsFolder(domain, levels[levels.length - 1]),
+    tempFor: (relPath, name) => {
+      if (placement === "outside") return `~tmp/${name}`;
+      const dir = folderOf(relPath);
+      return `${dir ? `${dir}/` : ""}.${name}`;
+    },
+    stage: (temp, bytes) => writeVpsFile(domain, temp, bytes),
+    check: async (temp, signal) => {
+      const r = await statVpsFile(domain, temp, { signal });
+      if (!r.ok) return r;
+      if (!r.exists) return { ok: false, message: "the temporary file is not there" };
+      return { ok: true, isFile: r.isFile, size: r.size, sha256: r.sha256 };
+    },
+    swap: (temp, relPath) => moveVpsFile(domain, temp, relPath),
+    discard: async (temp) => (await removeVpsFile(domain, temp)).ok,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // which host serves a site
 
@@ -412,6 +454,7 @@ export type SiteRefusal = {
 export type SiteResolution =
   | { ok: true; kind: "staging"; host: string; sub: string }
   | { ok: true; kind: "custom"; host: string; website: HostingerWebsite }
+  | { ok: true; kind: "vps"; host: string; domain: string; site: VpsSite }
   | SiteRefusal;
 
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -463,6 +506,16 @@ export async function resolveSite(host: string): Promise<SiteResolution> {
   }
 
   if (isProtectedSite(host)) return protectedRefusal(host);
+
+  const onVps = await vpsSiteFor(host);
+  if (onVps === "error") return { ok: false, status: 502, code: "HOSTING", error: "The VPS hosting could not be read." };
+  if (onVps) {
+    if (!isStaticVpsSite(onVps.site)) {
+      return { ok: false, status: 422, code: "NOT_STATIC", error: `${onVps.domain} is not a static website.` };
+    }
+    return { ok: true, kind: "vps", host, domain: onVps.domain, site: onVps.site };
+  }
+
   if (!hostingerConfigured()) return { ok: false, status: 502, code: "HOSTING", error: "The hosting is not configured on the LMS." };
 
   for (const candidate of hostCandidates(host)) {
@@ -487,6 +540,17 @@ export async function siteFilesFor(host: string, opts: { placement?: TempPlaceme
   if (!site.ok) return site;
   if (site.kind === "staging") {
     return { ok: true, kind: "staging", host, key: `staging:${site.sub}`, files: new HostedSiteFiles(directAdminOps(site.sub, opts.placement ?? TEMP_PLACEMENT.staging), host) };
+  }
+  if (site.kind === "vps") {
+    // a live custom domain like Hostinger's (same lock key); each VPS site is a
+    // domain of its own with its own folder, so no other website nests inside it
+    return {
+      ok: true,
+      kind: "custom",
+      host,
+      key: `custom:${site.domain}`,
+      files: new HostedSiteFiles(vpsOps(site.domain, opts.placement ?? TEMP_PLACEMENT.custom), site.domain),
+    };
   }
   const others = await nestedSiteFolders(site.website);
   if (!others) {

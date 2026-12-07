@@ -9,6 +9,8 @@ import {
   websiteTypeLabel,
 } from "@/lib/hostinger/client";
 import { isProtectedDomain } from "@/lib/site-studio/deploy/protected";
+import { isStaticVpsSite, listVpsSites, vpsConfigured, vpsSiteType, vpsSiteTypeLabel } from "@/lib/vps/client";
+import { liveHostingTarget } from "@/lib/vps/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,10 +43,15 @@ export async function GET() {
   if (!perms.has("templates.deploy")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   if (!hostingerConfigured()) return NextResponse.json({ domains: [], configured: false });
 
-  const [registered, websites] = await Promise.all([listDomains(), listWebsites()]);
+  const [registered, websites, vpsSites] = await Promise.all([
+    listDomains(),
+    listWebsites(),
+    vpsConfigured() ? listVpsSites() : Promise.resolve(null),
+  ]);
   if (registered === null && websites === null) {
     return NextResponse.json({ error: "Could not reach Hostinger to list domains — try again." }, { status: 502 });
   }
+  const newSitesOnVps = liveHostingTarget() === "vps";
 
   const daDomain = (process.env.DA_DOMAIN ?? "").toLowerCase();
   const eligible = (d: string) =>
@@ -69,6 +76,22 @@ export async function GET() {
         : `${websiteTypeLabel(w.website_type)} site — can't receive a transfer`,
     });
   }
+  // the VPS's sites, listed after Hostinger's: a domain on both (mid-move) shows the VPS copy
+  for (const s of vpsSites ?? []) {
+    const d = s.domain.toLowerCase();
+    if (!eligible(d)) continue;
+    const transferable = isStaticVpsSite(s);
+    byDomain.set(d, {
+      domain: d,
+      expires_at: null,
+      hosted: true,
+      siteType: vpsSiteType(s),
+      transferable,
+      note: transferable
+        ? "Hosted on the VPS — its current files are replaced (a snapshot is kept)"
+        : `${vpsSiteTypeLabel(s)} site on the VPS — can't receive a transfer`,
+    });
+  }
   for (const r of registered ?? []) {
     const d = r.domain.toLowerCase();
     if ((r.status ?? "").toLowerCase() !== "active" || !eligible(d)) continue;
@@ -81,7 +104,9 @@ export async function GET() {
         hosted: false,
         siteType: null,
         transferable: true,
-        note: "Not hosted yet — hosting is set up during the transfer",
+        note: newSitesOnVps
+          ? "Not hosted yet — hosting is set up on the VPS and the DNS pointed there during the transfer"
+          : "Not hosted yet — hosting is set up during the transfer",
       });
     }
   }
