@@ -42,7 +42,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 CONFIG_PATH = os.environ.get("SED_AGENT_CONFIG", "/etc/sed-agent/config.json")
 CLP_DB = "/home/clp/htdocs/app/data/db.sq3"
 BACKUP_DIR = "/var/backups/sed-agent"
@@ -52,7 +52,9 @@ KEEP_BACKUPS = 5
 MAX_ARCHIVE = 1536 * 1024 * 1024  # bytes of an uploaded site zip
 MAX_FILE = 50 * 1024 * 1024  # bytes of one file
 TMP_PREFIX = "~tmp/"  # paths under the site's private temp folder (outside the web root)
-LE_CERT_TYPE = 2  # CloudPanel certificate.type: 1 self-signed, 2 Let's Encrypt
+# CloudPanel certificate.type: "1" self-signed, "2" Let's Encrypt. The column is
+# VARCHAR, so sqlite returns text: always compare as strings.
+LE_CERT_TYPE = "2"
 
 HOSTNAME = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$")
 TMP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
@@ -105,7 +107,7 @@ def site_view(row: dict) -> dict:
         "user": row["user"],
         "root": f"/home/{row['user']}/htdocs/{row['root_directory']}",
         "ssl": {
-            "type": "letsencrypt" if row["cert_type"] == LE_CERT_TYPE else ("self-signed" if row["cert_type"] else "none"),
+            "type": "letsencrypt" if str(row["cert_type"]) == LE_CERT_TYPE else ("self-signed" if row["cert_type"] else "none"),
             "expires_at": row["cert_expires"],
         },
     }
