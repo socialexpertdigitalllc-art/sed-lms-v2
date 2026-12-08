@@ -125,6 +125,14 @@ export async function register() {
     fetch(`${origin}/api/domains/process`, { method: "POST", headers: { "x-wge-secret": secret } }).catch(() => {});
   }, 60_000);
 
+  // VPS Monitor alerts: disk, memory, load, stopped services, expiring SSL and
+  // an unreachable VPS become "vps_alert" notifications (lib/vps/alerts.ts).
+  // One snapshot from the VPS agent and a read of the open alerts per tick;
+  // the route skips itself when the agent isn't configured.
+  setInterval(() => {
+    fetch(`${origin}/api/admin/vps/check`, { method: "POST", headers: { "x-wge-secret": secret } }).catch(() => {});
+  }, 300_000);
+
   // SED AI's scheduler: reminders, holiday-handover returns, standing rules,
   // expiring proposals. Every minute — reminders are promised to the minute;
   // each tick is a few indexed reads of partial indexes when nothing is due.

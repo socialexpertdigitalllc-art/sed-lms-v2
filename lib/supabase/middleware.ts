@@ -117,6 +117,9 @@ export async function updateSession(request: NextRequest) {
     // Domain pipeline sweep (buy → DNS → hosting → SSL → go live): secret-
     // header auth, called by the instrumentation poller with no session.
     path === "/api/domains/process" ||
+    // VPS Monitor alert sweep (disk, memory, services, SSL, reachability):
+    // x-wge-secret auth, called by the instrumentation poller every 5 minutes.
+    path === "/api/admin/vps/check" ||
     path === "/api/domains/sweep" ||
     // SED AI's scheduler (reminders, handover returns, standing rules):
     // x-wge-secret auth, called by the instrumentation poller every minute.

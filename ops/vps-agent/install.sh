@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 install -d -m 755 /opt/sed-agent
 install -m 755 sed_agent.py /opt/sed-agent/sed_agent.py
+install -m 644 sed_monitor.py /opt/sed-agent/sed_monitor.py
 install -d -m 700 /etc/sed-agent /var/log/sed-agent /var/backups/sed-agent
 if [ ! -f /etc/sed-agent/config.json ]; then
   # the server's public addresses: a site gets SSL once its DNS points only at these
@@ -23,7 +24,7 @@ fi
 install -m 644 sed-agent.service /etc/systemd/system/sed-agent.service
 install -m 644 sed-agent-ssl.service /etc/systemd/system/sed-agent-ssl.service
 install -m 644 sed-agent-ssl.timer /etc/systemd/system/sed-agent-ssl.timer
-python3 -m py_compile /opt/sed-agent/sed_agent.py
+python3 -m py_compile /opt/sed-agent/sed_agent.py /opt/sed-agent/sed_monitor.py
 systemctl daemon-reload
 systemctl enable --now sed-agent.service sed-agent-ssl.timer >/dev/null
 systemctl restart sed-agent.service

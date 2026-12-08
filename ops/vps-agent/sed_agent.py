@@ -20,6 +20,13 @@ Stdlib only (Python 3.10+). Config: /etc/sed-agent/config.json, e.g.
 `sed_agent.py --ensure-ssl` (run by a timer) issues Let's Encrypt
 certificates for every static/PHP site still on CloudPanel's self-signed one
 whose DNS now points here.
+
+Since 1.1 it also serves the LMS's VPS Monitor (sed_monitor.py, same folder):
+  GET  /v1/system | /v1/services | /v1/security | /v1/site-stats
+  GET  /v1/metrics?range=1h|6h|24h|48h|7d
+  GET  /v1/log-sources | /v1/logs?source=&site=&lines=&q=
+  POST /v1/actions {action, target, actor}   (a fixed list; see sed_monitor.run_action)
+/v1/health is the only route that needs no token (nginx's allowlist still applies).
 """
 import hashlib
 import hmac
@@ -42,7 +49,9 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.0.1"
+import sed_monitor
+
+VERSION = "1.1.0"
 CONFIG_PATH = os.environ.get("SED_AGENT_CONFIG", "/etc/sed-agent/config.json")
 CLP_DB = "/home/clp/htdocs/app/data/db.sq3"
 BACKUP_DIR = "/var/backups/sed-agent"
@@ -388,6 +397,62 @@ def log(entry: dict) -> None:
 
 
 ROUTE = re.compile(r"^/v1/sites(?:/([^/]+)(?:/(archive|file|dir|stat|mkdir|move|ssl))?)?/?$")
+MONITOR_ROUTE = re.compile(r"^/v1/(system|metrics|services|logs|log-sources|security|site-stats|actions)/?$")
+
+
+def listed_sites() -> list[dict]:
+    return [site_view(r) for r in clp_query(SITE_SQL) if r["domain_name"] not in PROTECTED]
+
+
+def monitor_get(what: str, q: dict) -> dict:
+    if what == "system":
+        return {"system": sed_monitor.system_info()}
+    if what == "metrics":
+        return sed_monitor.metrics(q.get("range", "24h"))
+    if what == "services":
+        return {"services": sed_monitor.services()}
+    if what == "log-sources":
+        return {"sources": sed_monitor.log_sources()}
+    if what == "logs":
+        source = q.get("source", "")
+        user = None
+        if source.startswith("site-"):
+            user = require_site(require_domain(q.get("site", "")), writable_types=None)["user"]
+        try:
+            lines = int(q.get("lines") or 200)
+        except ValueError:
+            raise ApiError(400, "lines must be a number")
+        return sed_monitor.logs(source, user, lines, q.get("q"))
+    if what == "security":
+        return {"security": sed_monitor.security()}
+    if what == "site-stats":
+        return {"sites": sed_monitor.site_stats(listed_sites())}
+    raise ApiError(405, "method not allowed")
+
+
+def monitor_action(body: dict) -> dict:
+    action = str(body.get("action", ""))
+    target = body.get("target")
+    target = str(target).strip() if target is not None else None
+    actor = str(body.get("actor", ""))[:160]
+    try:
+        if action == "ssl.issue":
+            site = require_site(require_domain(target or ""), writable_types=("static", "php"))
+            with site_lock(site["domain"]):
+                res = ensure_ssl(site)
+            messages = {
+                "active": "The site has a Let's Encrypt certificate.",
+                "waiting_for_dns": "The domain doesn't point at this server yet, so no certificate can be issued.",
+            }
+            result = {"ok": res["status"] == "active", "message": messages.get(res["status"], res.get("message", "failed")), **res}
+        else:
+            result = sed_monitor.run_action(action, target)
+    except (ApiError, sed_monitor.MonitorError) as e:
+        log({"action": "vps_action", "name": action, "target": target, "actor": actor, "ok": False, "message": e.message[:300]})
+        raise ApiError(e.status, e.message)
+    log({"action": "vps_action", "name": action, "target": target, "actor": actor, "ok": bool(result.get("ok")),
+         "message": str(result.get("message", ""))[:300]})
+    return {"result": result}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -477,6 +542,20 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authorized():
                 status = 401
                 return self.send_json(401, {"ok": False, "error": "unauthorized"})
+            mm = MONITOR_ROUTE.match(url.path)
+            if mm:
+                what = mm.group(1)
+                try:
+                    if method == "GET" and what != "actions":
+                        payload = monitor_get(what, q)
+                    elif method == "POST" and what == "actions":
+                        payload = monitor_action(self.json_body())
+                    else:
+                        raise ApiError(405, "method not allowed")
+                except sed_monitor.MonitorError as e:
+                    raise ApiError(e.status, e.message)
+                status = 200
+                return self.send_json(200, {"ok": True, **payload})
             m = ROUTE.match(url.path)
             if not m:
                 raise ApiError(404, "no such endpoint")

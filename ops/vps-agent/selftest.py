@@ -120,6 +120,26 @@ try:
 
     s, d = call("POST", site + "/ssl")
     check("ssl check answers", s == 200 and d.get("status") in ("waiting_for_dns", "active", "failed"), d)
+
+    # the VPS Monitor (1.1): read endpoints answer, and the action list is closed
+    s, d = call("GET", "/v1/system")
+    check("monitor: system", s == 200 and d.get("system", {}).get("memory", {}).get("total", 0) > 0, d)
+    s, d = call("GET", "/v1/metrics?range=1h")
+    check("monitor: metrics", s == 200 and isinstance(d.get("points"), list), d)
+    s, d = call("GET", "/v1/services")
+    check("monitor: services", s == 200 and any(x["unit"] == "nginx" for x in d.get("services", [])), d)
+    s, d = call("GET", f"/v1/logs?source=site-access&site={DOMAIN}&lines=5")
+    check("monitor: site log", s in (200, 404), d)
+    s, d = call("GET", "/v1/logs?source=../../etc/shadow")
+    check("monitor: unknown log refused", s == 400, d)
+    s, d = call("GET", "/v1/security")
+    check("monitor: security", s == 200 and "fail2ban" in d.get("security", {}), d)
+    s, d = call("GET", "/v1/site-stats")
+    check("monitor: site stats", s == 200 and any(x["domain"] == DOMAIN for x in d.get("sites", [])), d)
+    s, d = call("POST", "/v1/actions", json.dumps({"action": "shell", "target": "id"}).encode(), "application/json")
+    check("monitor: unknown action refused", s == 400, d)
+    s, d = call("POST", "/v1/actions", json.dumps({"action": "service.restart", "target": "ssh"}).encode(), "application/json")
+    check("monitor: non-listed service refused", s == 400, d)
 finally:
     s, d = call("DELETE", site)
     check("delete site", s == 200 and d.get("ok"), d)

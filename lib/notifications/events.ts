@@ -90,6 +90,16 @@ export const NOTIFICATION_EVENTS = [
     timingMode: "none",
   },
   {
+    key: "vps_alert",
+    label: "VPS problem (and recovery)",
+    description: "The VPS Monitor found a problem on the VPS: a disk filling up, memory or load too high, a stopped service, an SSL certificate about to expire, or the server not answering. Also sent when it's fixed.",
+    defaultLeadTimeMinutes: 0,
+    hasTiming: false,
+    bell: "general",
+    availableRoles: [],
+    timingMode: "none",
+  },
+  {
     key: "hitlist_assigned",
     label: "HitList lead assigned to you",
     description: "An admin assigned one or more HitList leads to a closer.",

@@ -67,7 +67,7 @@ export function vpsSiteType(site: { type: string; application?: string | null })
   return site.type;
 }
 
-interface AgentResult {
+export interface AgentResult {
   ok: boolean;
   status: number;
   /** parsed JSON body, or null for a binary / unparseable answer */
@@ -120,6 +120,14 @@ async function call(path: string, init: Parameters<typeof callOnce>[1]): Promise
   const first = await callOnce(path, init);
   if (first.status !== 0 || init.method !== "GET" || init.signal?.aborted) return first;
   return callOnce(path, init);
+}
+
+/** The raw agent call, for the VPS Monitor (lib/vps/monitor.ts). */
+export const vpsAgentCall = call;
+
+/** The agent's error text, or a plain reason when it gave none. */
+export function vpsAgentMessage(r: AgentResult): string {
+  return messageOf(r);
 }
 
 function messageOf(r: AgentResult): string {
