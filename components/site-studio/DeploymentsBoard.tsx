@@ -15,6 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 import { DownloadSiteFilesButton } from "@/components/common/DownloadSiteFilesButton";
+import { ClearSiteCacheButton } from "@/components/common/ClearSiteCacheButton";
 import { EmptyPanel, PageHeader, Pill, type PillTone } from "@/components/common/Panel";
 import { RelativeTime } from "@/components/common/RelativeTime";
 import { useToast } from "@/components/common/Toast";
@@ -553,6 +554,7 @@ export function DeploymentsBoard() {
                         {liveStaging ? (
                           <>
                             <DownloadSiteFilesButton site={row.url} disabled={busy} />
+                            <ClearSiteCacheButton site={row.url} disabled={busy} />
                             <button type="button" className={iconBtn} title="File history / restore"
                               aria-label={`File history of ${row.subdomain}`} disabled={busy}
                               onClick={() => setHistoryFor(row.url)}>
@@ -606,6 +608,7 @@ export function DeploymentsBoard() {
                             {filesManaged(row) ? (
                               <>
                                 <DownloadSiteFilesButton site={row.url} disabled={busy} />
+                            <ClearSiteCacheButton site={row.url} disabled={busy} />
                                 <button type="button" className={iconBtn} title="File history / restore"
                                   aria-label={`File history of ${row.url}`} disabled={busy}
                                   onClick={() => setHistoryFor(row.url)}>

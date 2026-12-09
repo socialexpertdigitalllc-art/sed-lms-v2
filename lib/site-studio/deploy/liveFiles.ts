@@ -14,6 +14,7 @@ import {
   websiteTypeLabel,
 } from "@/lib/hostinger/client";
 import { unzipToMap, zipFromMap } from "@/lib/template-engine/zip";
+import { clearSiteCache, type SiteCacheResult } from "@/lib/cloudflare/siteCache";
 import { deployZipToVps, downloadVpsZip, isStaticVpsSite, vpsSiteTypeLabel } from "@/lib/vps/client";
 import { vpsSiteFor } from "@/lib/vps/route";
 import { isProtectedDomain } from "./protected";
@@ -102,6 +103,8 @@ export type LiveSiteOverride =
       settled: boolean;
       /** set when the VPS serves it */
       hosting?: "vps";
+      /** Cloudflare's cached copy, cleared after the write (best effort) */
+      cache?: SiteCacheResult;
     }
   | { ok: false; status: 403 | 409 | 422 | 502; error: string };
 
@@ -154,7 +157,7 @@ export async function overrideLiveSite(rawSite: string, zip: Uint8Array, files: 
         error: `Upload failed at ${uploaded.failedStep}: ${uploaded.message ?? "failed"}`,
       };
     }
-    return { ok: true, host, source: "staging", files, sub, settled: true };
+    return { ok: true, host, source: "staging", files, sub, settled: true, cache: uploaded.cache };
   }
 
   if (isProtectedDomain(host)) {
@@ -171,7 +174,8 @@ export async function overrideLiveSite(rawSite: string, zip: Uint8Array, files: 
     if (!isStaticVpsSite(onVps.site)) return vpsNonStatic(onVps.domain, onVps.site, "overwritten");
     const deployed = await deployZipToVps(onVps.domain, zip);
     if (!deployed.ok) return { ok: false, status: 502, error: `Could not write the site to ${onVps.domain}: ${deployed.message}` };
-    return { ok: true, host: onVps.domain, source: "custom", files, sub: null, settled: true, hosting: "vps" };
+    const cache = await clearSiteCache(onVps.domain, { signal: AbortSignal.timeout(30000) });
+    return { ok: true, host: onVps.domain, source: "custom", files, sub: null, settled: true, hosting: "vps", cache };
   }
 
   if (!hostingerConfigured()) return { ok: false, status: 422, error: "Hostinger is not configured." };
@@ -191,7 +195,8 @@ export async function overrideLiveSite(rawSite: string, zip: Uint8Array, files: 
         error: `Could not write the site to ${candidate}: ${deployed.message ?? "deploy failed"}`,
       };
     }
-    return { ok: true, host: candidate, source: "custom", files, sub: null, settled: deployed.settled };
+    const cache = await clearSiteCache(candidate, { signal: AbortSignal.timeout(30000) });
+    return { ok: true, host: candidate, source: "custom", files, sub: null, settled: deployed.settled, cache };
   }
   return {
     ok: false,

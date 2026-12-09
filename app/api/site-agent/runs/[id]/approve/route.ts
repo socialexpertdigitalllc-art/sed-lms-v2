@@ -109,5 +109,11 @@ export async function POST(_req: Request, ctx: Ctx) {
     }
   }
 
-  return NextResponse.json({ ok: true, url: `https://${result.host}` });
+  return NextResponse.json({
+    ok: true,
+    url: `https://${result.host}`,
+    // Cloudflare's copy of the site was dropped, so the change shows at once
+    cacheCleared: result.cache?.cleared ?? false,
+    cache: result.cache?.message ?? null,
+  });
 }

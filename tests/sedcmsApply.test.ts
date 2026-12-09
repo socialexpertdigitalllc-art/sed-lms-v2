@@ -89,6 +89,12 @@ vi.mock("@/lib/cloudflare/client", async (importOriginal) => {
   };
 });
 
+// a staging preview's cache is cleared through the shared helper (its own tests: siteCache.test.ts)
+const stagingCache = vi.hoisted(() => ({
+  clearSiteCache: vi.fn(async (..._args: unknown[]) => ({ ok: true, cleared: true, message: "cleared" })),
+}));
+vi.mock("@/lib/cloudflare/siteCache", () => ({ clearSiteCache: stagingCache.clearSiteCache }));
+
 import { POST as applyPOST } from "@/app/api/internal/sedcms/leads/[id]/apply/route";
 import { POST as checksumsPOST } from "@/app/api/internal/sedcms/leads/[id]/checksums/route";
 
@@ -150,6 +156,7 @@ beforeEach(() => {
   }, {}, SEDCMS_UNIQUE);
   state.fromCalls = 0;
   state.siteFilesCalls = 0;
+  stagingCache.clearSiteCache.mockClear();
   state.purges = [];
   state.purgeOk = true;
   state.sites = new Map();
@@ -420,6 +427,7 @@ describe("apply: Cloudflare", () => {
     expect(b.status).toBe(200);
     expect((await b.json()).purged).toBe(false);
     expect(state.purges).toHaveLength(0);
+    expect(stagingCache.clearSiteCache).not.toHaveBeenCalled(); // a client domain is never treated as staging
   });
 
   it("a failed purge doesn't fail the apply", async () => {
@@ -582,8 +590,11 @@ describe("apply end to end, on a staging subdomain (DirectAdmin faked)", () => {
         { path: "cms-media/0123456789abcdef.png", outcome: "written", sha256: sha(png) },
         { path: "index.html", outcome: "written", sha256: sha("<h1>New</h1>") },
       ],
-      purged: false,
+      // Cloudflare fronts the staging domain: its copy of the written files is dropped
+      purged: true,
     });
+    expect(stagingCache.clearSiteCache).toHaveBeenCalledWith(STAGING, expect.objectContaining({ paths: ["cms-media/0123456789abcdef.png", "index.html"] }));
+    expect(state.purges).toHaveLength(0); // not through a client domain's zone
     expect(hosts.da.files.get(`${docroot}/cms-media/0123456789abcdef.png`)).toEqual(png);
     expect(hosts.da.text(`${docroot}/index.html`)).toBe("<h1>New</h1>");
 

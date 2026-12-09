@@ -356,3 +356,31 @@ export async function purgeCacheByUrls(
   }
   return { ok: true };
 }
+
+/**
+ * Drop everything Cloudflare cached for these host names (every path and
+ * query string): POST /zones/{z}/purge_cache { hosts }. Works on every plan
+ * (rate limited — a refusal falls back to purgeCacheByUrls / purgeZoneCache).
+ */
+export async function purgeCacheByHosts(
+  zoneId: string,
+  hosts: string[],
+  opts: { signal?: AbortSignal } = {},
+): Promise<{ ok: boolean; message?: string }> {
+  const r = await cf<{ id: string }>(`/zones/${encodeURIComponent(zoneId)}/purge_cache`, {
+    method: "POST",
+    json: { hosts },
+    signal: opts.signal,
+  });
+  return r.ok ? { ok: true } : { ok: false, message: cfMessage(r) };
+}
+
+/** Drop everything the zone has cached: POST /zones/{z}/purge_cache { purge_everything }. */
+export async function purgeZoneCache(zoneId: string, opts: { signal?: AbortSignal } = {}): Promise<{ ok: boolean; message?: string }> {
+  const r = await cf<{ id: string }>(`/zones/${encodeURIComponent(zoneId)}/purge_cache`, {
+    method: "POST",
+    json: { purge_everything: true },
+    signal: opts.signal,
+  });
+  return r.ok ? { ok: true } : { ok: false, message: cfMessage(r) };
+}

@@ -17,6 +17,7 @@ import {
 import { Pill, type PillTone } from "@/components/common/Panel";
 import { btnGhostSm, btnPrimary, btnSecondarySm, iconBtn } from "@/components/common/buttons";
 import { useToast } from "@/components/common/Toast";
+import { ClearSiteCacheButton } from "@/components/common/ClearSiteCacheButton";
 import { formatDateTime } from "@/lib/leads/format";
 import { lineDiff, type DiffOp } from "@/lib/site-agent/diff";
 import { composeTicketTask } from "@/lib/site-agent/task";
@@ -496,7 +497,11 @@ export function AgentRunPanel({
         setRun((r) => (r ? { ...r, status: "review" } : r));
         return;
       }
-      toast({ kind: "success", title: `Deployed — ${body.url ?? `https://${run.site_host}`}` });
+      toast({
+        kind: "success",
+        title: `Deployed — ${body.url ?? `https://${run.site_host}`}`,
+        body: body.cacheCleared ? "Cache cleared: the change shows on the next reload." : (body.cache ?? undefined),
+      });
       setRun((r) => (r ? { ...r, status: "deployed", error: null } : r));
       setRuns((prev) => prev.map((r) => (r.id === run.id ? { ...r, status: "deployed" } : r)));
     } catch (e) {
@@ -866,6 +871,10 @@ export function AgentRunPanel({
               ? "To roll back, use the snapshots on the deployments board."
               : "To roll back, use Website updates → snapshots on this ticket."}
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <ClearSiteCacheButton site={run.site_host} className={cn(btnSecondarySm, "inline-flex items-center gap-1.5")} iconSize={14} label="Clear cache" />
+            <span className="text-xs text-text-faint">The cache is cleared on deploy — use this if the change still doesn&apos;t show.</span>
+          </div>
         </div>
       ) : null}
       {run?.status === "deployed" ? sendBlock : null}
