@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { unzipSync } from "fflate";
 import { unzipToMap, zipFromMap } from "@/lib/template-engine/zip";
 
 /**
@@ -113,7 +114,8 @@ function vpsAgent(url: URL, method: string, init?: RequestInit): Response {
     case "GET archive":
       return new Response(zipFromMap(Object.fromEntries(s.files)) as unknown as BodyInit, { status: 200 });
     case "PUT archive": {
-      const files = unzipToMap(bodyBytes(init));
+      // entry names as sent (the pre-1.2 agent didn't unwrap a top folder): the LMS must send the web root's own layout
+      const files = Object.fromEntries(Object.entries(unzipSync(bodyBytes(init))).filter(([k]) => !k.endsWith("/")));
       world.vps.set(domain, { ...vpsSite(), files: new Map(Object.entries(files)), type: s.type, application: s.application });
       return json(200, { ok: true, files: Object.keys(files).length, backup: null });
     }
@@ -427,6 +429,22 @@ describe("go-live: staging site onto a client domain", () => {
     expect(recs.some((x) => x.type === "AAAA")).toBe(false);
     if (r.ok) expect(r.dns).toContain("Cloudflare");
     expect(snaps.snapshotSite).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-09, reliableadjustersllc.com + ahomeformellc.com: DirectAdmin's
+  // archive nests the site under "public_html/", deployed as-is it landed one
+  // folder down and the domain answered 403
+  it("DirectAdmin's public_html/ wrapper is unpacked: the homepage lands in the web root", async () => {
+    da.archiveDocroot.mockResolvedValue(
+      zipFromMap({ "public_html/index.html": enc("<h1>client site</h1>"), "public_html/media/logo.png": enc("png") }),
+    );
+    world.cfZones.set("wrapped.com", { id: "z9", records: [] });
+    const r = await pushStagingToDomain({ admin: {} as never, sub: "wrapped", domain: "wrapped.com", nowIso: "2026-12-09T00:00:00Z" });
+    expect(r).toMatchObject({ ok: true, hosting: "vps" });
+    const files = world.vps.get("wrapped.com")!.files;
+    expect(dec(files.get("index.html")!)).toBe("<h1>client site</h1>");
+    expect(files.has("media/logo.png")).toBe(true);
+    expect([...files.keys()].some((k) => k.startsWith("public_html"))).toBe(false);
   });
 
   it("a domain already on the VPS is snapshotted, then replaced in place", async () => {

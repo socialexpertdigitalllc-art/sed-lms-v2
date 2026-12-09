@@ -28,8 +28,10 @@ Since 1.1 it also serves the LMS's VPS Monitor (sed_monitor.py, same folder):
   POST /v1/actions {action, target, actor}   (a fixed list; see sed_monitor.run_action)
 /v1/health is the only route that needs no token (nginx's allowlist still applies).
 """
+import fcntl
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -51,7 +53,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import sed_monitor
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 CONFIG_PATH = os.environ.get("SED_AGENT_CONFIG", "/etc/sed-agent/config.json")
 CLP_DB = "/home/clp/htdocs/app/data/db.sq3"
 BACKUP_DIR = "/var/backups/sed-agent"
@@ -292,8 +294,28 @@ def safe_members(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     return members
 
 
+def member_name(m: zipfile.ZipInfo) -> str:
+    """The zip entry's path with "/" separators and no leading "./"."""
+    name = m.filename.replace("\\", "/")
+    while name.startswith("./"):
+        name = name[2:]
+    return name
+
+
+def wrapper_prefix(members: list[zipfile.ZipInfo]) -> str:
+    """ "public_html/" when every file of the zip sits in that one folder (how
+    DirectAdmin and most hosts pack a web root): the site is that folder's
+    contents. "" when anything sits at the top, as a site's index.html does."""
+    names = [member_name(m) for m in members if not m.is_dir()]
+    tops = {n.split("/", 1)[0] for n in names}
+    if len(tops) != 1 or any("/" not in n for n in names):
+        return ""
+    return tops.pop() + "/"
+
+
 def deploy_archive(site: dict, zip_path: str) -> dict:
-    """Replace the web root with the zip's contents; the old files are backed up first."""
+    """Replace the web root with the zip's contents; the old files are backed up first.
+    A zip that wraps the site in one top folder ("public_html/…") is unwrapped."""
     root = site["root"]
     parent = os.path.dirname(root)
     stamp = time.strftime("%Y%m%d%H%M%S")
@@ -302,10 +324,16 @@ def deploy_archive(site: dict, zip_path: str) -> dict:
     try:
         with zipfile.ZipFile(zip_path) as zf:
             members = safe_members(zf)
+            prefix = wrapper_prefix(members)
             os.makedirs(staging, mode=0o755)
             files = 0
             for m in members:
-                target = os.path.join(staging, m.filename)
+                name = member_name(m)
+                if prefix:
+                    if not name.startswith(prefix) or name == prefix:
+                        continue
+                    name = name[len(prefix):]
+                target = os.path.join(staging, name)
                 if m.is_dir():
                     os.makedirs(target, exist_ok=True)
                     continue
@@ -320,7 +348,7 @@ def deploy_archive(site: dict, zip_path: str) -> dict:
         os.rename(staging, root)
         shutil.chown(root, site["user"], site["user"])
         shutil.rmtree(retired, ignore_errors=True)
-        return {"files": files, "backup": os.path.basename(backup) if backup else None}
+        return {"files": files, "backup": os.path.basename(backup) if backup else None, "unwrapped": prefix.rstrip("/") or None}
     except ApiError:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -351,31 +379,161 @@ def zip_docroot(site: dict) -> str:
 
 # --------------------------------------------------------------------------- SSL
 
-def resolves_here(host: str) -> bool:
+def _ip(text: str) -> str | None:
     try:
-        addrs = {ai[4][0] for ai in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)}
-    except socket.gaierror:
-        return False
+        return ipaddress.ip_address(text).compressed
+    except ValueError:
+        return None
+
+
+OUR_IPS = {ip for ip in (_ip(a) for a in SERVER_IPS) if ip}
+RR_LINE = re.compile(r"^(\S+?)\.?\s+\d+\s+IN\s+(A|AAAA|CNAME)\s+(\S+?)\.?$")
+PUBLIC_RESOLVERS = ("1.1.1.1", "8.8.8.8")
+
+
+def _dig(args: list[str]) -> str | None:
+    """dig's output, or None when DNS couldn't be asked."""
+    try:
+        p = subprocess.run(["dig", "+nodnssec", "+time=2", "+tries=1", *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout if p.returncode == 0 else None
+
+
+def _answer(out: str, host: str) -> set[str] | None:
+    """The addresses dig's output gives for host (following CNAMEs); None = no
+    answer at all (not even a "no such record"), so the lookup didn't finish."""
+    recs = [m.groups() for m in (RR_LINE.match(line.strip()) for line in out.splitlines()) if m]
+    names = {host.lower().rstrip(".")}
+    grew = True
+    while grew:
+        grew = False
+        for owner, typ, value in recs:
+            if typ == "CNAME" and owner.lower() in names and value.lower() not in names:
+                names.add(value.lower())
+                grew = True
+    addrs = {ip for owner, typ, value in recs if typ in ("A", "AAAA") and owner.lower() in names for ip in [_ip(value)] if ip}
+    if addrs or any(owner.lower() in names for owner, _, _ in recs) or "\tSOA\t" in out or "status: NXDOMAIN" in out or "status: NOERROR" in out:
+        return addrs
+    return None
+
+
+def public_addresses(host: str) -> set[str] | None:
+    """Where the internet sends host right now (A + AAAA). Asked from the root
+    down to the domain's own nameservers (dig +trace), the way Let's Encrypt
+    looks: no resolver cache can still hold an "it doesn't exist" from before
+    the domain was registered or pointed here. Falls back to public resolvers.
+    None = DNS couldn't be asked at all."""
+    a, aaaa = _dig(["+trace", "-4", "A", host]), _dig(["+trace", "-4", "AAAA", host])
+    if a is not None and aaaa is not None:
+        got_a, got_aaaa = _answer(a, host), _answer(aaaa, host)
+        if got_a is not None and got_aaaa is not None:
+            return got_a | got_aaaa
+    for server in PUBLIC_RESOLVERS:
+        a, aaaa = _dig([f"@{server}", "A", host]), _dig([f"@{server}", "AAAA", host])
+        if a is not None and aaaa is not None:
+            got_a, got_aaaa = _answer(a, host), _answer(aaaa, host)
+            if got_a is not None and got_aaaa is not None:
+                return got_a | got_aaaa
+    return None
+
+
+def resolves_here(host: str) -> bool:
+    addrs = public_addresses(host)
+    if addrs is None:  # no public DNS answer: the system resolver is all there is
+        try:
+            addrs = {ip for ai in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP) for ip in [_ip(ai[4][0])] if ip}
+        except socket.gaierror:
+            return False
     # every address must be ours: an old AAAA left at another host would make
     # Let's Encrypt validate over IPv6 there and fail
-    return bool(addrs) and addrs <= SERVER_IPS
+    return bool(addrs) and addrs <= OUR_IPS
 
 
-def ensure_ssl(site: dict) -> dict:
+# Let's Encrypt allows 5 failed validations per host name per hour, so a
+# refused issuance waits before the next try: 2, 5, 15, then 30 minutes.
+SSL_BACKOFF = (120, 300, 900, 1800)
+SSL_STATE_DIR = "/var/lib/sed-agent"
+SSL_STATE = os.path.join(SSL_STATE_DIR, "ssl-failures.json")
+_ssl_state_guard = threading.Lock()
+
+
+def _ssl_failures() -> dict:
+    try:
+        with open(SSL_STATE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _set_ssl_failure(domain: str, entry: dict | None) -> None:
+    with _ssl_state_guard:
+        data = _ssl_failures()
+        if entry is None:
+            if domain not in data:
+                return
+            data.pop(domain, None)
+        else:
+            data[domain] = entry
+        os.makedirs(SSL_STATE_DIR, mode=0o700, exist_ok=True)
+        tmp = SSL_STATE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, SSL_STATE)
+
+
+def _ssl_retry_in(domain: str) -> int:
+    f = _ssl_failures().get(domain)
+    if not f:
+        return 0
+    wait = SSL_BACKOFF[min(int(f.get("fails", 1)), len(SSL_BACKOFF)) - 1]
+    return max(0, int(float(f.get("last", 0)) + wait - time.time()))
+
+
+def ensure_ssl(site: dict, wait_s: int = 0) -> dict:
+    """Issue the Let's Encrypt certificate once the domain points here. With
+    wait_s, a domain whose DNS was only just pointed is watched that long
+    before answering "waiting_for_dns" (a fresh record shows up in seconds)."""
     domain = site["domain"]
     if site["ssl"]["type"] == "letsencrypt":
+        _set_ssl_failure(domain, None)
         return {"status": "active", "expires_at": site["ssl"]["expires_at"]}
-    apex_here = resolves_here(domain)
-    if not apex_here:
-        return {"status": "waiting_for_dns", "message": f"{domain} does not point at this server yet"}
-    cmd = ["clpctl", "lets-encrypt:install:certificate", f"--domainName={domain}"]
-    if resolves_here(f"www.{domain}"):
-        cmd.append(f"--subjectAlternativeName=www.{domain}")
-    code, out = run(cmd, timeout=240)
-    after = get_site(domain)
-    if code == 0 and after and after["ssl"]["type"] == "letsencrypt":
-        return {"status": "active", "expires_at": after["ssl"]["expires_at"]}
-    return {"status": "failed", "message": out[-400:]}
+    retry_in = _ssl_retry_in(domain)
+    if retry_in:
+        last = _ssl_failures().get(domain, {})
+        return {"status": "failed", "retry_in": retry_in, "message": f"retrying in {retry_in}s — last attempt: {last.get('message', '')}"[-400:]}
+
+    # one issuance per domain at a time, across the API and the timer process
+    os.makedirs(SSL_STATE_DIR, mode=0o700, exist_ok=True)
+    with open(os.path.join(SSL_STATE_DIR, f"ssl-{domain}.lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"status": "waiting_for_dns", "message": "a certificate is being issued right now", "retry_in": 15}
+        deadline = time.time() + max(0, wait_s)
+        apex = resolves_here(domain)
+        www = apex and resolves_here(f"www.{domain}")
+        while not (apex and www) and time.time() < deadline:
+            time.sleep(3)
+            apex = apex or resolves_here(domain)
+            www = apex and resolves_here(f"www.{domain}")
+        if not apex:
+            return {"status": "waiting_for_dns", "message": f"{domain} does not point at this server yet"}
+        current = get_site(domain)  # issued meanwhile by the other process?
+        if current and current["ssl"]["type"] == "letsencrypt":
+            return {"status": "active", "expires_at": current["ssl"]["expires_at"]}
+        cmd = ["clpctl", "lets-encrypt:install:certificate", f"--domainName={domain}"]
+        if www:
+            cmd.append(f"--subjectAlternativeName=www.{domain}")
+        code, out = run(cmd, timeout=240)
+        after = get_site(domain)
+        if code == 0 and after and after["ssl"]["type"] == "letsencrypt":
+            _set_ssl_failure(domain, None)
+            return {"status": "active", "expires_at": after["ssl"]["expires_at"]}
+        fails = int(_ssl_failures().get(domain, {}).get("fails", 0)) + 1
+        _set_ssl_failure(domain, {"fails": fails, "last": time.time(), "message": out[-300:]})
+        return {"status": "failed", "message": out[-400:], "retry_in": SSL_BACKOFF[min(fails, len(SSL_BACKOFF)) - 1]}
 
 
 def ensure_ssl_all() -> None:
@@ -606,8 +764,12 @@ class Handler(BaseHTTPRequestHandler):
                     status = 200
                     return self.send_json(200, {"ok": True, "ssl": site["ssl"]})
                 if method == "POST":
+                    try:
+                        wait_s = min(max(int(q.get("wait", "0")), 0), 60)
+                    except ValueError:
+                        wait_s = 0
                     with site_lock(domain):
-                        result = ensure_ssl(site)
+                        result = ensure_ssl(site, wait_s)
                     status = 200
                     return self.send_json(200, {"ok": True, **result})
                 raise ApiError(405, "method not allowed")

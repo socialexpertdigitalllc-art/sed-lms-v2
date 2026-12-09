@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { archiveDocroot } from "@/lib/template-engine/directadmin";
+import { unzipSync } from "fflate";
+import { unzipToMap, zipFromMap } from "@/lib/template-engine/zip";
 import {
   deployZipToWebsite,
   ensureSsl,
@@ -167,10 +169,8 @@ async function pushToHostinger(input: PushInput): Promise<PushResult> {
   }
 
   // 4. the staging site's current files
-  const zip = await archiveDocroot(sub);
-  if (!zip) {
-    return { ok: false, status: 502, step: "read", error: "Could not read the current subdomain files to transfer." };
-  }
+  const zip = await stagingFilesZip(sub);
+  if (!zip.ok) return { ok: false, status: 502, step: "read", error: zip.error };
 
   // 5. keep what the domain served before (restorable from the file history)
   let snapshot: string | null = null;
@@ -182,7 +182,7 @@ async function pushToHostinger(input: PushInput): Promise<PushResult> {
   }
 
   // 6. deploy + wait for Hostinger to unpack it
-  const deployed = await deployZipToWebsite(site.website, zip);
+  const deployed = await deployZipToWebsite(site.website, zip.zip);
   if (!deployed.ok) {
     return {
       ok: false,
@@ -233,6 +233,36 @@ async function ownedForVps(domain: string): Promise<{ ok: true } | { ok: false; 
   };
 }
 
+/** The staging subdomain's files as a zip with index.html at its ROOT.
+ *  DirectAdmin's archive nests everything under the docroot folder
+ *  ("public_html/…"); deployed as-is the domain would serve an empty docroot
+ *  with the site one folder down (a 403). Such an archive is re-packed through
+ *  unzipToMap (strips the shared root, guards zip-slip — as shuffle.ts does);
+ *  any other archive goes on exactly as read (the receiving end validates it). */
+async function stagingFilesZip(sub: string): Promise<{ ok: true; zip: Uint8Array } | { ok: false; error: string }> {
+  const raw = await archiveDocroot(sub);
+  if (!raw) return { ok: false, error: "Could not read the current subdomain files to transfer." };
+  let names: string[];
+  try {
+    names = Object.keys(unzipSync(raw, { filter: (f) => !f.name.endsWith("/") }));
+  } catch {
+    return { ok: true, zip: raw };
+  }
+  if (!names.length) return { ok: false, error: "The subdomain has no files to transfer." };
+  const top = (n: string) => n.replace(/\\/g, "/").replace(/^(\.\/)+/, "").split("/");
+  const first = top(names[0])[0];
+  const wrapped = names.every((n) => {
+    const parts = top(n);
+    return parts.length >= 2 && parts[0] === first;
+  });
+  if (!wrapped) return { ok: true, zip: raw };
+  try {
+    return { ok: true, zip: zipFromMap(unzipToMap(raw)) };
+  } catch (e) {
+    return { ok: false, error: `Could not repack the subdomain files: ${e instanceof Error ? e.message : "bad archive"}` };
+  }
+}
+
 async function pushToVps(input: PushInput, existing: VpsSite | null): Promise<PushResult> {
   const { admin, sub, domain, nowIso } = input;
 
@@ -258,8 +288,8 @@ async function pushToVps(input: PushInput, existing: VpsSite | null): Promise<Pu
   }
 
   // 4. the staging site's current files
-  const zip = await archiveDocroot(sub);
-  if (!zip) return { ok: false, status: 502, step: "read", error: "Could not read the current subdomain files to transfer." };
+  const zip = await stagingFilesZip(sub);
+  if (!zip.ok) return { ok: false, status: 502, step: "read", error: zip.error };
 
   // 5. keep what the domain served before (restorable from the file history)
   let snapshot: string | null = null;
@@ -271,7 +301,7 @@ async function pushToVps(input: PushInput, existing: VpsSite | null): Promise<Pu
   }
 
   // 6. deploy (complete when it returns; the old files are backed up on the VPS)
-  const deployed = await deployZipToVps(domain, zip);
+  const deployed = await deployZipToVps(domain, zip.zip);
   if (!deployed.ok) return { ok: false, status: 502, step: "deploy", error: `Could not write the site to ${domain}: ${deployed.message}` };
 
   // 7. DNS at the VPS, then HTTPS — neither fails the transfer: the VPS keeps

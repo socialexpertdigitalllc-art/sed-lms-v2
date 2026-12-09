@@ -208,13 +208,29 @@ export async function deployZipToVps(
 
 export type VpsSslStatus = "active" | "waiting_for_dns" | "failed";
 
+export interface VpsSslResult {
+  status: VpsSslStatus;
+  message?: string;
+  /** after a refused issuance: seconds until the VPS tries again (it backs off for Let's Encrypt's limits) */
+  retryInS?: number;
+}
+
 /** Issue a Let's Encrypt certificate if the site has none and its DNS points here.
- *  null = the VPS couldn't be asked. The VPS also retries every 20 minutes by itself. */
-export async function ensureVpsSsl(domain: string): Promise<{ status: VpsSslStatus; message?: string } | null> {
-  const r = await call(`${sitePath(domain)}/ssl`, { method: "POST", timeoutMs: LONG_TIMEOUT_MS });
+ *  `waitS` (max 60): watch that long for DNS that was only just pointed before
+ *  answering "waiting_for_dns" — the VPS checks from the root nameservers down,
+ *  so a fresh record counts within seconds. null = the VPS couldn't be asked.
+ *  The VPS also retries every 2 minutes by itself (agent 1.2.0). */
+export async function ensureVpsSsl(domain: string, waitS = 0): Promise<VpsSslResult | null> {
+  const wait = Math.min(Math.max(Math.round(waitS), 0), 60);
+  const r = await call(`${sitePath(domain)}/ssl${wait ? `?wait=${wait}` : ""}`, { method: "POST", timeoutMs: LONG_TIMEOUT_MS });
   const s = r.json?.status;
   if (!r.ok || (s !== "active" && s !== "waiting_for_dns" && s !== "failed")) return null;
-  return { status: s, message: typeof r.json?.message === "string" ? r.json.message : undefined };
+  const retry = Number(r.json?.retry_in);
+  return {
+    status: s,
+    message: typeof r.json?.message === "string" ? r.json.message : undefined,
+    retryInS: Number.isFinite(retry) && retry > 0 ? retry : undefined,
+  };
 }
 
 // ---------------------------------------------------------------------------

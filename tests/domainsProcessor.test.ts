@@ -108,6 +108,50 @@ function happyDeps(admin: PipelineDeps["admin"], over: Partial<PipelineDeps> = {
 const NOW = new Date("2026-10-02T12:00:00Z");
 const opts = (notify = vi.fn(async () => {})) => ({ now: () => NOW, notify: notify as never });
 
+describe("processDomains — short waits in-run", () => {
+  // making a site live happens on a call with the client: a "look again in 20
+  // seconds" must not become "the next poll, a minute or two from now"
+  it("sleeps through short waits within the run (holding the claim) and goes live in one pass", async () => {
+    const db = fakeDb({ client_domains: [domainRow() as unknown as Rec], leads: [{ id: "lead-1", website_link: null, agent_id: "a1", closed_by: null }] });
+    const d = happyDeps(db.admin);
+    const done = await vi.mocked(d.cf.getRegistrationStatus).getMockImplementation()!("acme.com");
+    vi.mocked(d.cf.getRegistrationStatus)
+      .mockResolvedValueOnce({ state: "in_progress", completed: false } as never)
+      .mockResolvedValueOnce({ state: "in_progress", completed: false } as never)
+      .mockResolvedValue(done as never);
+    const sleep = vi.fn(async () => {});
+    const out = await processDomains(d, { ...opts(), inlineWaitMs: 60_000, sleep });
+    expect(out).toEqual([expect.objectContaining({ status: "live" })]);
+    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledWith(20_000);
+    expect((db.tables.client_domains[0] as unknown as ClientDomainRow).claim_id).toBeNull();
+  });
+
+  it("stops at the allowance and hands the domain to the next poll", async () => {
+    const db = fakeDb({ client_domains: [domainRow() as unknown as Rec], leads: [{ id: "lead-1", website_link: null, agent_id: "a1", closed_by: null }] });
+    const d = happyDeps(db.admin, {});
+    vi.mocked(d.cf.getRegistrationStatus).mockResolvedValue({ state: "in_progress", completed: false } as never);
+    const sleep = vi.fn(async () => {});
+    await processDomains(d, { ...opts(), inlineWaitMs: 50_000, sleep });
+    expect(sleep).toHaveBeenCalledTimes(2); // 20s + 20s; a third would pass 50s
+    const r = db.tables.client_domains[0] as unknown as ClientDomainRow;
+    expect(r.step).toBe("registration");
+    expect(r.attempts).toBe(3);
+    expect(r.claim_id).toBeNull();
+    expect(r.next_run_at).toBe(new Date(NOW.getTime() + 20_000).toISOString());
+  });
+
+  it("without an allowance every wait ends the run, as before", async () => {
+    const db = fakeDb({ client_domains: [domainRow() as unknown as Rec], leads: [{ id: "lead-1", website_link: null, agent_id: "a1", closed_by: null }] });
+    const d = happyDeps(db.admin);
+    vi.mocked(d.cf.getRegistrationStatus).mockResolvedValue({ state: "in_progress", completed: false } as never);
+    const sleep = vi.fn(async () => {});
+    await processDomains(d, { ...opts(), sleep });
+    expect(sleep).not.toHaveBeenCalled();
+    expect((db.tables.client_domains[0] as unknown as ClientDomainRow).attempts).toBe(1);
+  });
+});
+
 describe("processDomains", () => {
   it("a just-bought domain goes all the way to live in one pass when nothing has to wait", async () => {
     const db = fakeDb({ client_domains: [domainRow() as unknown as Rec], leads: [{ id: "lead-1", website_link: null, agent_id: "a1", closed_by: null }] });

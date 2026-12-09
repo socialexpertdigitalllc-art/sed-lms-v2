@@ -1,5 +1,6 @@
 // lib/domains/deps.ts — the real dependencies of the domain pipeline.
 import { request } from "node:http";
+import { request as httpsRequest } from "node:https";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as cf from "@/lib/cloudflare/client";
 import * as hostinger from "@/lib/hostinger/client";
@@ -23,6 +24,39 @@ export function probeVhost(ip: string, domain: string): Promise<boolean | null> 
         res.resume();
         const s = res.statusCode ?? 0;
         resolve(s >= 200 && s < 400);
+      },
+    );
+    req.on("timeout", () => req.destroy());
+    req.on("error", () => resolve(null));
+    req.end();
+  });
+}
+
+/**
+ * The HTTP status of the domain's homepage as served by the server at `ip`
+ * itself — over HTTPS to that IP with the domain's name, so neither public DNS
+ * (still spreading, or cached "no such domain" by this server's resolver) nor a
+ * certificate that is still being issued gets in the way. Proves the site's
+ * files are where the web server looks (a mis-placed upload answers 403).
+ * null = no answer.
+ */
+export function probeHomepage(ip: string, domain: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    const req = httpsRequest(
+      {
+        host: ip,
+        port: 443,
+        servername: domain,
+        path: "/",
+        method: "GET",
+        headers: { Host: domain, "User-Agent": "sed-lms-domain-check" },
+        timeout: 10000,
+        // our own server, often still on its placeholder certificate; nothing secret is sent
+        rejectUnauthorized: false,
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
       },
     );
     req.on("timeout", () => req.destroy());
@@ -64,6 +98,7 @@ function realVpsDeps(): VpsDeps | undefined {
     ensureSsl: vps.ensureVpsSsl,
     pointDns: pointDomainAtVps,
     ip: vps.vpsServerIp,
+    homepage: (domain) => probeHomepage(vps.vpsServerIp(), domain),
   };
 }
 

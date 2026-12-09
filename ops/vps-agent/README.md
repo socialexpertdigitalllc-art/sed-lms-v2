@@ -66,8 +66,18 @@ It installs `/opt/sed-agent/sed_agent.py` and creates the config with a new
 token the first time. It also installs and enables two systemd units:
 
 - `sed-agent.service`, the API;
-- `sed-agent-ssl.timer`, which runs every 20 minutes. It issues Let's Encrypt
+- `sed-agent-ssl.timer`, which runs every 2 minutes. It issues Let's Encrypt
   certificates for sites whose DNS now points at the VPS.
+
+### How SSL is issued (1.2.0)
+
+- **DNS check:** "does it point here" walks the DNS from the root (`dig +trace`), the way Let's Encrypt does.
+  - It never asks the VPS's own resolver first, because that resolver caches "no such domain" for a just-bought domain for up to 30 minutes. This is what left reliableadjustersllc.com and ahomeformellc.com waiting.
+  - If the trace fails, it falls back to 1.1.1.1/8.8.8.8, then to the system resolver.
+- **Waiting:** `POST /v1/sites/{d}/ssl?wait=N` (max 60) watches for the DNS for up to N seconds before answering `waiting_for_dns`. A record the LMS has just created shows up in seconds.
+- **Locking:** one issuance per domain at a time across the API and the timer (`/var/lib/sed-agent/ssl-<domain>.lock`).
+- **After a refusal:** the next try waits 2, 5, 15, then 30 minutes (`/var/lib/sed-agent/ssl-failures.json`). Let's Encrypt allows 5 failed validations per name per hour.
+- **Uploads:** an uploaded zip whose files all sit in one top folder (DirectAdmin's `public_html/…`) is unwrapped, so the site lands in the web root.
 
 ### The nginx front (done once, 2026-12-08)
 

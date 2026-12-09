@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
  *   3. the route itself demands the x-wge-secret.
  */
 
-vi.mock("@/lib/domains/processor", () => ({ processDomains: vi.fn(async () => []) }));
+vi.mock("@/lib/domains/processor", () => ({ processDomains: vi.fn(async () => []), INLINE_WAIT_MS: 180_000 }));
 vi.mock("@/lib/domains/deps", () => ({ realPipelineDeps: vi.fn(() => ({})) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 

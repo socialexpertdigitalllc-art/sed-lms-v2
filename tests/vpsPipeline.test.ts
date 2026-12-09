@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
-import { runStep, type PipelineDeps, type VpsDeps } from "@/lib/domains/pipeline";
+import { runStep, SSL_DNS_WAIT_S, SSL_GRACE_MS, type PipelineDeps, type VpsDeps } from "@/lib/domains/pipeline";
 import type { ClientDomainRow } from "@/lib/domains/types";
 import type { VpsSite } from "@/lib/vps/client";
 
@@ -136,7 +136,16 @@ describe("hosting step", () => {
 
   it("the VPS or Hostinger unreachable is a wait, never a wrong guess", async () => {
     expect(await runStep(row(), "hosting", deps(vpsDeps({ find: vi.fn(async () => "error" as const) })))).toMatchObject({ kind: "wait" });
-    expect(await runStep(row(), "hosting", deps(vpsDeps({ onHostinger: vi.fn(async () => null) })))).toMatchObject({ kind: "wait" });
+    // an imported domain may already be on Hostinger: it must be asked
+    expect(await runStep(row({ origin: "imported" }), "hosting", deps(vpsDeps({ onHostinger: vi.fn(async () => null) })))).toMatchObject({ kind: "wait" });
+  });
+
+  // a domain bought seconds ago on Cloudflare can't be on Hostinger: going
+  // live on a call never waits on Hostinger's (slow, sometimes down) API
+  it("a domain just bought on Cloudflare goes to the VPS without asking Hostinger", async () => {
+    const v = vpsDeps({ onHostinger: vi.fn(async () => null) });
+    expect(await runStep(row(), "hosting", deps(v))).toMatchObject({ kind: "done", detail: "Hosting created on the VPS" });
+    expect(v.onHostinger).not.toHaveBeenCalled();
   });
 });
 
@@ -161,11 +170,69 @@ describe("dns step", () => {
 });
 
 describe("ssl step", () => {
-  it("waits for DNS, retries a failure slowly, and is done once Let's Encrypt issued it", async () => {
-    const at = (status: "active" | "waiting_for_dns" | "failed") =>
-      runStep(row(), "ssl", deps(vpsDeps({ find: vi.fn(async () => SITE), ensureSsl: vi.fn(async () => ({ status, message: "challenge failed" })) })));
-    expect(await at("waiting_for_dns")).toMatchObject({ kind: "wait", retryInMs: 60_000 });
-    expect(await at("failed")).toMatchObject({ kind: "wait", retryInMs: 600_000, detail: expect.stringContaining("challenge failed") });
-    expect(await at("active")).toMatchObject({ kind: "done" });
+  const ago = (ms: number) => ({ dns: { state: "done" as const, at: new Date(Date.now() - ms).toISOString() } });
+  const ssl = (result: Awaited<ReturnType<VpsDeps["ensureSsl"]>>, steps = ago(10_000)) => {
+    const v = vpsDeps({ find: vi.fn(async () => SITE), ensureSsl: vi.fn(async () => result) });
+    return { v, out: runStep(row({ steps }), "ssl", deps(v)) };
+  };
+
+  it("asks the VPS to watch for the fresh DNS, and is done once Let's Encrypt issued it", async () => {
+    const { v, out } = ssl({ status: "active" });
+    expect(await out).toMatchObject({ kind: "done", detail: expect.stringContaining("Let's Encrypt") });
+    expect(v.ensureSsl).toHaveBeenCalledWith("acme.com", SSL_DNS_WAIT_S);
+  });
+
+  it("looks again within seconds while the DNS spreads; a refusal waits as long as the VPS backs off", async () => {
+    expect(await ssl({ status: "waiting_for_dns" }).out).toMatchObject({ kind: "wait", retryInMs: 10_000 });
+    expect(await ssl(null).out).toMatchObject({ kind: "wait", retryInMs: 15_000 });
+    expect(await ssl({ status: "failed", message: "challenge failed", retryInS: 300 }).out).toMatchObject({
+      kind: "wait",
+      retryInMs: 300_000,
+      detail: expect.stringContaining("challenge failed"),
+    });
+    expect(await ssl({ status: "failed" }).out).toMatchObject({ kind: "wait", retryInMs: 120_000 });
+  });
+
+  // 2026-12-09, reliableadjustersllc.com + ahomeformellc.com: the VPS's own
+  // resolver cached "no such domain" and the site sat behind SSL for 12+ minutes
+  it("HTTPS never holds the site back past the grace period — the VPS adds the certificate by itself", async () => {
+    for (const result of [{ status: "waiting_for_dns" as const }, { status: "failed" as const, retryInS: 900 }, null]) {
+      expect(await ssl(result, ago(SSL_GRACE_MS + 1000)).out).toMatchObject({ kind: "done", detail: expect.stringContaining("goes live now") });
+    }
+  });
+});
+
+describe("site step on the VPS", () => {
+  function siteDeps(v: VpsDeps, websiteLink: string | null = null): PipelineDeps {
+    const d = deps(v);
+    d.admin = {
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { website_link: websiteLink }, error: null }) }) }) }),
+    } as unknown as PipelineDeps["admin"];
+    d.findStaging = vi.fn(async () => ({ id: "dep-1", url: "https://acme.dmviral.com" })) as unknown as PipelineDeps["findStaging"];
+    d.goLive = vi.fn(async () => ({ ok: true, url: "https://acme.com", settled: true, hosting: "vps" })) as unknown as PipelineDeps["goLive"];
+    return d;
+  }
+
+  it("is live once the homepage loads on the VPS", async () => {
+    const v = vpsDeps({ find: vi.fn(async () => SITE), homepage: vi.fn(async () => 200) });
+    expect(await runStep(row(), "site", siteDeps(v))).toMatchObject({ kind: "live", detail: expect.stringContaining("on the VPS") });
+    expect(v.homepage).toHaveBeenCalledWith("acme.com");
+  });
+
+  // files that landed one folder down answered 403 while the board said "Live"
+  it("files copied but the homepage doesn't load: looks again shortly instead of claiming live", async () => {
+    for (const status of [403, 404, 502, null]) {
+      const v = vpsDeps({ find: vi.fn(async () => SITE), homepage: vi.fn(async () => status) });
+      expect(await runStep(row(), "site", siteDeps(v))).toMatchObject({ kind: "wait", retryInMs: 10_000 });
+    }
+  });
+
+  it("the next look (the lead already links the domain) is live only once the homepage loads", async () => {
+    const broken = vpsDeps({ find: vi.fn(async () => SITE), homepage: vi.fn(async () => 403) });
+    const d1 = siteDeps(broken, "https://acme.com");
+    expect(await runStep(row(), "site", d1)).toMatchObject({ kind: "wait", detail: expect.stringContaining("403") });
+    expect(d1.goLive).not.toHaveBeenCalled();
+    const fixed = vpsDeps({ find: vi.fn(async () => SITE), homepage: vi.fn(async () => 200) });
+    expect(await runStep(row(), "site", siteDeps(fixed, "https://www.acme.com"))).toMatchObject({ kind: "live" });
   });
 });

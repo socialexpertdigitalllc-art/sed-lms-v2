@@ -14,7 +14,12 @@ import { ACTIVE_DOMAIN_STATUSES, stepsFor, type ClientDomainRow, type StepKey, t
 
 export const CLAIM_STALE_MS = 10 * 60_000;
 /** A domain waiting for the lead's site looks again this often. */
-export const SITE_RECHECK_MS = 10 * 60_000;
+export const SITE_RECHECK_MS = 2 * 60_000;
+/** A wait this short is slept through within the run (see inlineWaitMs) … */
+export const INLINE_STEP_MAX_MS = 30_000;
+/** … up to this much per domain per run: a purchase goes live in one run
+ *  instead of a poll a minute for every "look again in 10 seconds". */
+export const INLINE_WAIT_MS = 180_000;
 
 export interface ProcessOptions {
   /** Process only this row (the instant kick after a purchase / assignment). */
@@ -23,6 +28,11 @@ export interface ProcessOptions {
   budgetMs?: number;
   now?: () => Date;
   notify?: typeof realNotify;
+  /** Sleep through short waits (≤ INLINE_STEP_MAX_MS) in this run, up to this
+   *  much per domain, holding the claim — instead of handing the domain to the
+   *  next poll a minute later. 0 (default) = every wait ends the run. */
+  inlineWaitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface ProcessedDomain {
@@ -69,7 +79,14 @@ export async function processDomains(deps: PipelineDeps, opts: ProcessOptions = 
       .select("*")
       .maybeSingle();
     if (!claimed) continue; // someone else got it first
-    const final = await advance(claimed as ClientDomainRow, claimId, deps, { now, notify, started, budget });
+    const final = await advance(claimed as ClientDomainRow, claimId, deps, {
+      now,
+      notify,
+      started,
+      budget,
+      inlineWaitMs: opts.inlineWaitMs ?? 0,
+      sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+    });
     if (final) out.push(final);
   }
   return out;
@@ -79,13 +96,24 @@ async function advance(
   start: ClientDomainRow,
   claimId: string,
   deps: PipelineDeps,
-  ctx: { now: () => Date; notify: typeof realNotify; started: number; budget: number },
+  ctx: {
+    now: () => Date;
+    notify: typeof realNotify;
+    started: number;
+    budget: number;
+    inlineWaitMs: number;
+    sleep: (ms: number) => Promise<void>;
+  },
 ): Promise<ProcessedDomain | null> {
   const order = stepsFor(start.registrar);
   let row = start;
   let lastDetail: string | null = null;
+  let inlineLeft = ctx.inlineWaitMs;
 
-  for (let hop = 0; hop <= order.length; hop++) {
+  // hop: steps moved through (bounded by the order); short waits slept through
+  // in-run don't count, they're bounded by inlineWaitMs and the budget
+  for (let hop = 0; hop <= order.length; ) {
+    let pause = 0;
     const step: StepKey = row.step && order.includes(row.step) ? row.step : order[0];
     let outcome: StepOutcome;
     try {
@@ -136,6 +164,14 @@ async function advance(
         patch.step = step;
         patch.attempts = row.attempts + 1;
         patch.next_run_at = new Date(ctx.now().getTime() + outcome.retryInMs).toISOString();
+        if (
+          outcome.retryInMs <= INLINE_STEP_MAX_MS &&
+          outcome.retryInMs <= inlineLeft &&
+          Date.now() - ctx.started + outcome.retryInMs < ctx.budget
+        ) {
+          pause = outcome.retryInMs; // look again in this run, keeping the claim
+          terminal = false;
+        }
         break;
       case "fail":
         steps[step] = { state: "failed", at, detail: outcome.detail };
@@ -179,6 +215,12 @@ async function advance(
 
     if (outcome.kind === "fail") await alert(row, step, outcome.detail, deps, ctx.notify);
     if (terminal) break;
+    if (pause) {
+      await ctx.sleep(pause);
+      inlineLeft -= pause;
+    } else {
+      hop++;
+    }
   }
   return { id: row.id, domain: row.domain, status: row.status, step: row.step, detail: lastDetail };
 }
