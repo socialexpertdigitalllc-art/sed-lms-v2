@@ -23,7 +23,7 @@ vi.mock("@/lib/site-studio/deploy/snapshots", () => snaps);
 
 import { findVpsSite, readVpsFile, vpsConfigured } from "@/lib/vps/client";
 import { liveHostingTarget, vpsSiteFor } from "@/lib/vps/route";
-import { pointHostingerZone } from "@/lib/vps/dns";
+import { pointDomainAtVps, pointHostingerZone } from "@/lib/vps/dns";
 import { fetchLiveSiteZip, overrideLiveSite } from "@/lib/site-studio/deploy/liveFiles";
 import { siteFilesFor } from "@/lib/sedcms/files";
 import { pushStagingToDomain } from "@/lib/site-studio/deploy/transfer";
@@ -482,6 +482,62 @@ describe("go-live: staging site onto a client domain", () => {
     const r = await pushStagingToDomain({ admin: {} as never, sub: "x", domain: "stranger.com", nowIso: "x" });
     expect(r).toMatchObject({ ok: false, status: 422, step: "target" });
     expect(world.vps.size).toBe(0);
+  });
+
+  // 2026-12-14, builttobuildremodeling.com: DNS at Squarespace, records added by hand
+  it("a domain on the client's own DNS that already points at the VPS goes live there — nothing written, settled", async () => {
+    da.archiveDocroot.mockResolvedValue(STAGING);
+    world.dns.set("ownsquarespace.com", [VPS_IP]);
+    const r = await pushStagingToDomain({ admin: {} as never, sub: "own", domain: "ownsquarespace.com", nowIso: "x" });
+    expect(r).toMatchObject({ ok: true, hosting: "vps", created: true, settled: true, dns: "already points at the VPS", ssl: "active" });
+    expect(dec(world.vps.get("ownsquarespace.com")!.files.get("index.html")!)).toBe("<h1>client site</h1>");
+    expect(world.calls.some((c) => c.startsWith("cloudflare ") || c.startsWith("hostinger-dns "))).toBe(false);
+  });
+
+  it("a domain on someone else's DNS pointing at another server is still refused", async () => {
+    world.dns.set("elsewhere-dns.com", ["203.0.113.9"]);
+    const r = await pushStagingToDomain({ admin: {} as never, sub: "x", domain: "elsewhere-dns.com", nowIso: "x" });
+    expect(r).toMatchObject({ ok: false, status: 422, step: "target", error: expect.stringContaining(VPS_IP) });
+    expect(world.vps.size).toBe(0);
+  });
+
+  it('hosting: "vps" puts it on the VPS even when new sites are pinned to Hostinger', async () => {
+    process.env.LIVE_HOSTING_TARGET = "hostinger";
+    da.archiveDocroot.mockResolvedValue(STAGING);
+    world.dns.set("pinned.com", [VPS_IP]);
+    const r = await pushStagingToDomain({ admin: {} as never, sub: "p", domain: "pinned.com", nowIso: "x", hosting: "vps" });
+    expect(r).toMatchObject({ ok: true, hosting: "vps", created: true });
+  });
+
+  it('hosting: "vps" replaces a static VPS site in place, refuses a WordPress one, and never guesses when the VPS is down', async () => {
+    da.archiveDocroot.mockResolvedValue(STAGING);
+    world.vps.set("static.com", vpsSite({ "index.html": "old" }));
+    world.vps.set("wp.com", vpsSite({ "index.php": "<?php" }, "php", "WordPress"));
+    world.dns.set("static.com", [VPS_IP]);
+    expect(await pushStagingToDomain({ admin: {} as never, sub: "s", domain: "static.com", nowIso: "x", hosting: "vps" })).toMatchObject({
+      ok: true,
+      created: false,
+      snapshot: "snapshots/before.zip",
+    });
+    expect(await pushStagingToDomain({ admin: {} as never, sub: "w", domain: "wp.com", nowIso: "x", hosting: "vps" })).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+    world.vpsDown = true;
+    expect(await pushStagingToDomain({ admin: {} as never, sub: "s", domain: "static.com", nowIso: "x", hosting: "vps" })).toMatchObject({
+      ok: false,
+      status: 502,
+      step: "target",
+    });
+  });
+});
+
+describe("pointing DNS SED doesn't run", () => {
+  it("is done when the records added by hand already send the domain to the VPS, and manual otherwise", async () => {
+    world.dns.set("byhand.com", [VPS_IP]);
+    expect(await pointDomainAtVps("byhand.com")).toEqual({ ok: true, via: "external", changes: 0 });
+    world.dns.set("byhand.com", ["198.185.159.144"]);
+    expect(await pointDomainAtVps("byhand.com")).toMatchObject({ ok: false, manual: true });
   });
 });
 

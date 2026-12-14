@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Globe, SearchCheck } from "lucide-react";
+import { BarChart3, Globe, SearchCheck, Server } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** The Domains section's views. A domain's own page belongs to "All domains". */
@@ -10,8 +10,10 @@ export function DomainsTabs() {
   const path = usePathname() ?? "/domains";
   const analytics = path.startsWith("/domains/analytics");
   const check = path.startsWith("/domains/check");
+  const vps = path.startsWith("/domains/vps");
   const tabs = [
-    { href: "/domains", label: "All domains", icon: Globe, active: !analytics && !check },
+    { href: "/domains", label: "All domains", icon: Globe, active: !analytics && !check && !vps },
+    { href: "/domains/vps", label: "On the VPS", icon: Server, active: vps },
     { href: "/domains/check", label: "Check a name", icon: SearchCheck, active: check },
     { href: "/domains/analytics", label: "Analytics", icon: BarChart3, active: analytics },
   ];

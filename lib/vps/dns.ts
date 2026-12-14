@@ -3,6 +3,10 @@
 // directly). Any other A/AAAA/CNAME at the apex or www is removed — it would
 // send some visitors (or Let's Encrypt over IPv6) to the old server. MX, TXT
 // and every other name are left alone.
+//
+// A domain whose DNS someone else runs (the client's Squarespace, GoDaddy…)
+// can't be written: it is fine once its records already send it here — a
+// person added them by hand (Domains → On the VPS lists which).
 import {
   cloudflareConfigured,
   createDnsRecord,
@@ -11,14 +15,15 @@ import {
   listDnsRecords,
   updateDnsRecord,
 } from "@/lib/cloudflare/client";
-import { planDns, planIsEmpty } from "@/lib/domains/dns";
+import { lookupA, planDns, planIsEmpty } from "@/lib/domains/dns";
 import { deleteHostingerZoneRecords, getHostingerZone, hostingerConfigured, putHostingerZone, type HostingerZoneRecord } from "@/lib/hostinger/client";
 import { vpsServerIp } from "./client";
 
 export const VPS_RECORD_COMMENT = "SED LMS: points the client site at the VPS";
 
 export type PointResult =
-  | { ok: true; via: "cloudflare" | "hostinger"; changes: number }
+  /** "external": DNS SED doesn't run, already pointing at the VPS (nothing written) */
+  | { ok: true; via: "cloudflare" | "hostinger" | "external"; changes: number }
   | { ok: false; message: string; /** no DNS of ours: someone must point it by hand */ manual?: boolean };
 
 export async function pointDomainAtVps(domain: string): Promise<PointResult> {
@@ -54,6 +59,8 @@ export async function pointDomainAtVps(domain: string): Promise<PointResult> {
     const zone = await getHostingerZone(d);
     if (zone) return pointHostingerZone(d, ip, zone);
   }
+  // nothing of ours to write: done if the records added by hand already send it here
+  if ((await lookupA(d))?.includes(ip)) return { ok: true, via: "external", changes: 0 };
   return { ok: false, manual: true, message: `${d}'s DNS is not managed by SED (Cloudflare or Hostinger) — point its A record at ${ip} by hand` };
 }
 

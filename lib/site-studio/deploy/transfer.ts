@@ -15,9 +15,19 @@ import {
 } from "@/lib/hostinger/client";
 import { cloudflareConfigured, findZone } from "@/lib/cloudflare/client";
 import { botChallengeOf } from "@/lib/domains/botCheck";
-import { deployZipToVps, ensureVpsSite, ensureVpsSsl, isStaticVpsSite, vpsServerIp, vpsSiteTypeLabel, type VpsSite } from "@/lib/vps/client";
+import {
+  deployZipToVps,
+  ensureVpsSite,
+  ensureVpsSsl,
+  findVpsSite,
+  isStaticVpsSite,
+  vpsConfigured,
+  vpsServerIp,
+  vpsSiteTypeLabel,
+  type VpsSite,
+} from "@/lib/vps/client";
 import { pointDomainAtVps } from "@/lib/vps/dns";
-import { liveHostingTarget, vpsSiteFor, type LiveHosting } from "@/lib/vps/route";
+import { liveHostingTarget, pointsAtVps, vpsSiteFor, type LiveHosting } from "@/lib/vps/route";
 import { isProtectedDomain } from "./protected";
 import { snapshotSite } from "./snapshots";
 
@@ -28,14 +38,16 @@ import { snapshotSite } from "./snapshots";
  *
  * Which hosting (lib/vps/route.ts): a domain already served by the VPS or by
  * Hostinger stays where it is; a domain hosted nowhere yet goes to
- * LIVE_HOSTING_TARGET (the VPS when configured). On the VPS the steps are the
+ * LIVE_HOSTING_TARGET (the VPS when configured). `hosting: "vps"` (Domains →
+ * On the VPS) puts it on the VPS whatever those say. On the VPS the steps are the
  * same, plus the domain's DNS (Cloudflare or Hostinger) is pointed at the VPS;
  * the deploy is complete when it returns, and `settled` says the DNS was
  * pointed too (otherwise the staging copy is kept).
  *
  *   1. the target must be ours: already a website on the hosting, or an active
  *      domain registered on the Hostinger account (for the VPS: or a zone on
- *      our Cloudflare account);
+ *      our Cloudflare account, or a domain whose own DNS already points at the
+ *      VPS — its owner sent it here);
  *   2. a WordPress/Node site is refused — the archive deploy would erase it;
  *   3. the website is created if needed and its async setup awaited
  *      (still running → `pending`, nothing changed, safe to retry);
@@ -96,10 +108,23 @@ export type PushResult =
     }
   | { ok: false; status: 409 | 422 | 502; step: TransferStep; error: string; pending?: boolean };
 
-type PushInput = { admin: SupabaseClient; sub: string; domain: string; nowIso: string };
+type PushInput = {
+  admin: SupabaseClient;
+  sub: string;
+  domain: string;
+  nowIso: string;
+  /** "vps": onto the VPS, whatever LIVE_HOSTING_TARGET says or Hostinger hosts (Domains → On the VPS) */
+  hosting?: LiveHosting;
+};
 
 export async function pushStagingToDomain(input: PushInput): Promise<PushResult> {
   const { domain } = input;
+  if (input.hosting === "vps") {
+    if (!vpsConfigured()) return { ok: false, status: 422, step: "target", error: "The VPS is not configured (VPS_AGENT_URL / VPS_AGENT_TOKEN)." };
+    const existing = await findVpsSite(domain);
+    if (existing === "error") return { ok: false, status: 502, step: "target", error: "The VPS could not be reached — try again." };
+    return pushToVps(input, existing);
+  }
   const onVps = await vpsSiteFor(domain);
   if (onVps === "error") {
     return { ok: false, status: 502, step: "target", error: `${domain} is hosted on the VPS, which could not be reached — try again.` };
@@ -209,7 +234,9 @@ async function pushToHostinger(input: PushInput): Promise<PushResult> {
   };
 }
 
-/** Is a domain the VPS doesn't host yet ours to put a site on? */
+/** Is a domain the VPS doesn't host yet ours to put a site on? Ours to register
+ *  or run DNS for — or the client's own DNS (Squarespace, GoDaddy…) already
+ *  sends it to the VPS: whoever runs that DNS chose this server. */
 async function ownedForVps(domain: string): Promise<{ ok: true } | { ok: false; status: 422 | 502; error: string }> {
   let unreadable = false;
   if (hostingerConfigured()) {
@@ -225,11 +252,12 @@ async function ownedForVps(domain: string): Promise<{ ok: true } | { ok: false; 
     if (zone === "error") unreadable = true;
     else if (zone) return { ok: true };
   }
+  if (await pointsAtVps(domain)) return { ok: true };
   if (unreadable) return { ok: false, status: 502, error: "Could not check who owns the domain (Hostinger/Cloudflare) — try again." };
   return {
     ok: false,
     status: 422,
-    error: `${domain} is neither registered on the Hostinger account nor a zone on the Cloudflare account — add it to one of them first.`,
+    error: `${domain} is not registered on the Hostinger account, not a zone on the Cloudflare account, and its DNS doesn't point at the VPS — point its A record at ${vpsServerIp()} first (Domains → On the VPS lists the records).`,
   };
 }
 
