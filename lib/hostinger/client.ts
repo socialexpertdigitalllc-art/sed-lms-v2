@@ -1308,6 +1308,18 @@ export async function getHostingerZone(domain: string): Promise<HostingerZoneRec
   }
 }
 
+/**
+ * The DNS zone of a domain ON the Hostinger account, or null. Hostinger's zone
+ * API answers 200 with an empty list for ANY domain, its own or not (writing
+ * one then fails with "[DNS:4009] Domain not found"), so an empty zone is no
+ * zone of ours. A domain we know is at Hostinger reads its zone with
+ * getHostingerZone instead, where empty is just empty.
+ */
+export async function findHostingerZone(domain: string): Promise<HostingerZoneRecord[] | null> {
+  const zone = await getHostingerZone(domain);
+  return zone && zone.length > 0 ? zone : null;
+}
+
 /** Replace (overwrite) the record sets that share a name + type with the given ones. */
 export async function putHostingerZone(
   domain: string,

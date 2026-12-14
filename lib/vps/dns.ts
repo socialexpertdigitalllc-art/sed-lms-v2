@@ -16,7 +16,7 @@ import {
   updateDnsRecord,
 } from "@/lib/cloudflare/client";
 import { lookupA, planDns, planIsEmpty } from "@/lib/domains/dns";
-import { deleteHostingerZoneRecords, getHostingerZone, hostingerConfigured, putHostingerZone, type HostingerZoneRecord } from "@/lib/hostinger/client";
+import { deleteHostingerZoneRecords, findHostingerZone, hostingerConfigured, putHostingerZone, type HostingerZoneRecord } from "@/lib/hostinger/client";
 import { vpsServerIp } from "./client";
 
 export const VPS_RECORD_COMMENT = "SED LMS: points the client site at the VPS";
@@ -56,7 +56,7 @@ export async function pointDomainAtVps(domain: string): Promise<PointResult> {
   }
 
   if (hostingerConfigured()) {
-    const zone = await getHostingerZone(d);
+    const zone = await findHostingerZone(d);
     if (zone) return pointHostingerZone(d, ip, zone);
   }
   // nothing of ours to write: done if the records added by hand already send it here

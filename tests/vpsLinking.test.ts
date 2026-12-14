@@ -100,7 +100,8 @@ describe("public DNS and who runs it", () => {
         }
         if (url.hostname === "developers.hostinger.com") {
           const d = decodeURIComponent(url.pathname.split("/").pop() ?? "");
-          return hgZones.includes(d) ? json(200, []) : json(404, { message: "not found" });
+          // as the real API: 200 for ANY domain — its records, or an empty list for one not on the account
+          return json(200, hgZones.includes(d) ? [{ name: "@", type: "A", ttl: 300, records: [{ content: "2.57.91.91" }] }] : []);
         }
         throw new Error(`unexpected fetch ${url}`);
       }),
@@ -150,6 +151,14 @@ describe("public DNS and who runs it", () => {
   it("no answer for the nameservers: our zone alone decides, as go-live does", async () => {
     cfZones.push("quiet.com");
     expect(await dnsHostOf("quiet.com")).toMatchObject({ managedBy: "cloudflare", nameservers: [] });
+    hgZones.push("quiethg.com");
+    expect(await dnsHostOf("quiethg.com")).toMatchObject({ managedBy: "hostinger", nameservers: [] });
+  });
+
+  it("a misspelt domain that doesn't exist is nobody's — Hostinger's empty zone for it is not ours — so its records are asked for", async () => {
+    // seen live: "buildtobuildremodeling.com" for builttobuildremodeling.com passed the check as Hostinger DNS
+    expect(await dnsHostOf("typo-client.com")).toEqual({ managedBy: null, nameservers: [], provider: null });
+    expect((await readVpsDns("typo-client.com")).ready).toBe(false);
   });
 });
 

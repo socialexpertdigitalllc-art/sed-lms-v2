@@ -12,7 +12,7 @@
 // reach another server. MX and TXT (email) are never touched.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudflareConfigured, findZone } from "@/lib/cloudflare/client";
-import { getHostingerZone, hostingerConfigured } from "@/lib/hostinger/client";
+import { findHostingerZone, hostingerConfigured } from "@/lib/hostinger/client";
 import { lookupA, lookupAAAA, lookupNS } from "@/lib/domains/dns";
 import { siteHostFrom } from "@/lib/site-studio/deploy/liveFiles";
 import { subFromWebsiteLink } from "@/lib/template-engine/directadmin";
@@ -130,7 +130,7 @@ export async function dnsHostOf(domain: string): Promise<DnsHost> {
     if (zone && zone !== "error") managedBy = "cloudflare";
   }
   if (!managedBy && hostingerConfigured() && (!known || provider === "Hostinger")) {
-    if (await getHostingerZone(d)) managedBy = "hostinger";
+    if (await findHostingerZone(d)) managedBy = "hostinger";
   }
   return { managedBy, nameservers, provider };
 }

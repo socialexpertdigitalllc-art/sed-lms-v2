@@ -183,7 +183,12 @@ function hostingerApi(url: URL, method: string, init?: RequestInit): Response {
   if (zone) {
     const d = decodeURIComponent(zone[1]);
     const records = world.hgZones.get(d);
-    if (!records) return json(404, { message: "not found" });
+    if (!records) {
+      // as the real API: an empty zone for ANY domain not on the account, and writing one fails
+      if (method === "GET") return json(200, []);
+      world.calls.push(`hostinger-dns ${method} (not on the account)`);
+      return json(422, { message: "[DNS:4009] Domain not found." });
+    }
     const body = init?.body ? JSON.parse(dec(bodyBytes(init))) : {};
     world.calls.push(`hostinger-dns ${method} ${JSON.stringify(body)}`);
     if (method === "GET") return json(200, records);
@@ -538,6 +543,8 @@ describe("pointing DNS SED doesn't run", () => {
     expect(await pointDomainAtVps("byhand.com")).toEqual({ ok: true, via: "external", changes: 0 });
     world.dns.set("byhand.com", ["198.185.159.144"]);
     expect(await pointDomainAtVps("byhand.com")).toMatchObject({ ok: false, manual: true });
+    // Hostinger's empty answer for a domain it doesn't have is no zone to write
+    expect(world.calls.filter((c) => c.startsWith("hostinger-dns "))).toEqual([]);
   });
 });
 
