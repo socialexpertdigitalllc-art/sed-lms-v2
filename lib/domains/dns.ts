@@ -68,19 +68,39 @@ export function planIsEmpty(p: DnsPlan): boolean {
   return p.create.length === 0 && p.update.length === 0 && p.remove.length === 0;
 }
 
-/** Public A records via Cloudflare's DNS-over-HTTPS resolver; null = no answer. */
-export async function lookupA(name: string): Promise<string[] | null> {
+/** DNS record types the lookups below ask for, by their number in an answer. */
+const RR = { A: 1, NS: 2, AAAA: 28 } as const;
+
+/** Public records of one type via Cloudflare's DNS-over-HTTPS resolver (a
+ *  CNAME is followed: only the answers of the asked type are kept); null = no answer. */
+async function lookupRecords(name: string, type: keyof typeof RR): Promise<string[] | null> {
   try {
-    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=A`, {
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`, {
       headers: { accept: "application/dns-json" },
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return null;
     const j = (await res.json()) as { Answer?: { type: number; data: string }[] };
-    return (j.Answer ?? []).filter((a) => a.type === 1).map((a) => a.data);
+    return (j.Answer ?? []).filter((a) => a.type === RR[type]).map((a) => a.data);
   } catch {
     return null;
   }
+}
+
+/** Public A records via Cloudflare's DNS-over-HTTPS resolver; null = no answer. */
+export async function lookupA(name: string): Promise<string[] | null> {
+  return lookupRecords(name, "A");
+}
+
+/** Public AAAA (IPv6) records; null = no answer. */
+export async function lookupAAAA(name: string): Promise<string[] | null> {
+  return lookupRecords(name, "AAAA");
+}
+
+/** The domain's nameservers, lowercase without the trailing dot; null = no answer. */
+export async function lookupNS(name: string): Promise<string[] | null> {
+  const ns = await lookupRecords(name, "NS");
+  return ns ? ns.map((n) => n.toLowerCase().replace(/\.$/, "")) : null;
 }
 
 /** Hostinger's "domain parked" page (verified 2026-10-02 on two parked

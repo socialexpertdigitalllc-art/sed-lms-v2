@@ -42,6 +42,8 @@ export async function goLiveOnDomain(input: {
   /** The lead the site belongs to, when the deployment row doesn't say (a
    *  staging site tracked late, whose row couldn't take the lead). */
   leadId?: string | null;
+  /** "vps": put it on the VPS whatever LIVE_HOSTING_TARGET says (Domains → On the VPS). */
+  hosting?: "vps" | "hostinger";
 }): Promise<GoLiveResult> {
   const { admin, deploymentId: id, domain, actorId } = input;
   const daDomain = process.env.DA_DOMAIN ?? "";
@@ -82,7 +84,7 @@ export async function goLiveOnDomain(input: {
     : { data: null };
 
   const now = new Date().toISOString();
-  const pushed = await pushStagingToDomain({ admin, sub, domain, nowIso: now });
+  const pushed = await pushStagingToDomain({ admin, sub, domain, nowIso: now, hosting: input.hosting });
   if (!pushed.ok) {
     // a setup still running is a "come back shortly", not a failure
     if (!pushed.pending) await logFailure(pushed.step, pushed.error);
