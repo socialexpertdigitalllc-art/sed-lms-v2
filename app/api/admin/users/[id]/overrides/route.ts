@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getUserPermissions, invalidateUserPermissions } from "@/lib/permissions/resolver";
 import { isKnownPermissionKey } from "@/lib/permissions/constants";
+import { isTechMember, isTechOnlyViolation, MCP_PERMISSION, MCP_TECH_ONLY_MESSAGE } from "@/lib/permissions/techOnly";
 
 export async function POST(
   req: Request,
@@ -26,6 +27,11 @@ export async function POST(
   }
   const admin = createAdminClient();
 
+  // Connect Claude (MCP) stays inside Tech; taking it away is always allowed.
+  if (permissionKey === MCP_PERMISSION && !remove && isGranted && !(await isTechMember(admin, id))) {
+    return NextResponse.json({ error: MCP_TECH_ONLY_MESSAGE }, { status: 422 });
+  }
+
   if (remove) {
     await admin
       .from("user_permission_overrides")
@@ -33,10 +39,13 @@ export async function POST(
       .eq("user_id", id)
       .eq("permission_key", permissionKey);
   } else {
-    await admin.from("user_permission_overrides").upsert(
+    const { error } = await admin.from("user_permission_overrides").upsert(
       { user_id: id, permission_key: permissionKey, is_granted: isGranted, granted_by: user.id },
       { onConflict: "user_id,permission_key" }
     );
+    if (permissionKey === MCP_PERMISSION && isTechOnlyViolation(error)) {
+      return NextResponse.json({ error: MCP_TECH_ONLY_MESSAGE }, { status: 422 });
+    }
   }
   // The change must be live on this instance at once, not after the TTL.
   invalidateUserPermissions(id);
