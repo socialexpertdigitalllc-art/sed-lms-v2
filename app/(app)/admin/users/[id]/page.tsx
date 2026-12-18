@@ -4,6 +4,11 @@ import { UserManager } from "@/components/admin/UserManager";
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/common/BackLink";
 import { Pill } from "@/components/common/Panel";
+import { ClaudeConnectionsCard } from "@/components/account/ClaudeConnectionsCard";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { MCP_PERMISSION } from "@/lib/permissions/techOnly";
+import { mcpResourceUrl } from "@/lib/mcp/oauth/config";
+import { listConnections } from "@/lib/mcp/oauth/tokens";
 
 export default async function UserDetail({
   params,
@@ -50,6 +55,11 @@ export default async function UserDetail({
   }
 
   const effective = [...(await getUserPermissions(id))];
+  const managesUsers = currentUser ? (await getUserPermissions(currentUser.id)).has("admin.users.edit") : false;
+  const showClaude =
+    managesUsers &&
+    !profile.is_system &&
+    (effective.includes(MCP_PERMISSION) || (await listConnections(createAdminClient(), id).catch(() => [])).length > 0);
 
   return (
     <div className="max-w-3xl">
@@ -76,6 +86,12 @@ export default async function UserDetail({
         }))}
         effective={effective}
       />
+
+      {showClaude && (
+        <div className="mt-6">
+          <ClaudeConnectionsCard serverUrl={mcpResourceUrl()} userId={id} admin />
+        </div>
+      )}
     </div>
   );
 }

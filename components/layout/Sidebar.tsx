@@ -94,6 +94,7 @@ const ADMIN: NavItem[] = [
   { href: "/admin/departments", label: "Departments", icon: Building, perm: "admin.departments.manage" },
   { href: "/admin/permissions", label: "Permissions", icon: ShieldCheck, perm: "admin.permissions.manage" },
   { href: "/admin/logs", label: "Activity Log", icon: ScrollText, perm: "admin.logs.view" },
+  { href: "/admin/mcp", label: "Claude (MCP)", icon: Bot, perm: "admin.logs.view" },
   { href: "/admin/vps", label: "VPS Monitor", icon: Server, perm: "admin.vps.view" },
   { href: "/admin/import", label: "Import", icon: Upload, perm: "admin.import" },
   { href: "/admin/add-ons", label: "Add-ons", icon: Puzzle, perm: "admin.settings.manage" },

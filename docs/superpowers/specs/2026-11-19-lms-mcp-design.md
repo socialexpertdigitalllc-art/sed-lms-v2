@@ -82,7 +82,7 @@ The operator knowingly accepted two consequences:
   - `origin/main` is 47 commits ahead of the local `main`, and has 11 commits that
     `feat/aurora-template` lacks.
   - Migrations 0097–0101 already exist there, so this design's migration takes the next
-    free number at build time (currently `0102_mcp.sql`).
+    free number at build time (currently `0108_mcp.sql`).
   - Facts below were re-checked against `origin/main`.
 - **Next.js 16.4.2** (read `node_modules/next/dist/docs/` before writing code, per
   AGENTS.md), on Hostinger managed Node.js. This is **one process**, built from GitHub. The
@@ -324,7 +324,7 @@ blocks a change. Recovery relies on undo and the audit's before-copies.
 - People with `admin.logs.view` can read `mcp_audit` through a simple list on the admin
   page. My call: one table view, filtered by person and tool.
 
-### 7. Data model (migration `0102_mcp.sql`, or the next free number)
+### 7. Data model (migration `0108_mcp.sql`, or the next free number)
 
 - `permissions`: insert `mcp.access`.
 - `profiles.is_system boolean not null default false`.
@@ -362,7 +362,7 @@ blocks a change. Recovery relies on undo and the audit's before-copies.
 
 ## Rollout
 
-1. Apply migration `0102_mcp.sql` (or the next free number) to the Supabase project.
+1. Apply migration `0108_mcp.sql` (or the next free number) to the Supabase project.
 2. Deploy, which is a Hostinger build from GitHub. `APP_PUBLIC_URL` must be set (it already
    is for the phone channels).
 3. Run `scripts/create-claude-account.mjs` once.

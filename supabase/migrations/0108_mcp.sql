@@ -96,6 +96,11 @@ alter table public.mcp_audit enable row level security;
 revoke all on public.mcp_clients, public.mcp_auth_codes, public.mcp_tokens, public.mcp_audit from anon, authenticated;
 grant all on public.mcp_clients, public.mcp_auth_codes, public.mcp_tokens, public.mcp_audit to service_role;
 
+-- Admin -> Claude (MCP) refreshes itself when a call is written down (0099).
+create or replace trigger trg_mcp_audit_live_tick
+  after insert or update or delete on public.mcp_audit
+  for each statement execute function public.broadcast_table_tick();
+
 -- 4. Only Tech can hold mcp.access, whatever path the grant takes.
 create or replace function public.mcp_override_tech_only() returns trigger
 language plpgsql security definer set search_path = '' as $$
