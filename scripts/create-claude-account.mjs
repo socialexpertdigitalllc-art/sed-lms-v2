@@ -25,24 +25,36 @@ const must = ({ data, error }, what) => {
   return data;
 };
 
-let id = must(await admin.from("profiles").select("id").eq("email", email).maybeSingle(), "Looking up the profile")?.id;
-if (!id) {
+/** A run that stopped halfway leaves a sign-in without a profile. */
+async function findSignIn() {
+  for (let page = 1; ; page++) {
+    const { users } = must(await admin.auth.admin.listUsers({ page, perPage: 1000 }), "Looking for the sign-in");
+    const found = users.find((u) => u.email?.toLowerCase() === email);
+    if (found) return found.id;
+    if (!users.length) throw new Error(`No sign-in found for ${email}`);
+  }
+}
+
+const profile = must(await admin.from("profiles").select("id, is_active").eq("email", email).maybeSingle(), "Looking up the profile");
+let id = profile?.id;
+if (profile) {
+  must(await admin.from("profiles").update({ full_name: NAME, display_name: NAME, is_system: true }).eq("id", id), "Saving the profile");
+  // Deactivated is the emergency stop: only a person turns it off again.
+  if (profile.is_active === false) console.log("It is deactivated, and stays so. Activate it in Admin -> Users.");
+} else {
   const made = await admin.auth.admin.createUser({
     email,
     password: randomBytes(48).toString("base64url"),
     email_confirm: true,
     user_metadata: { full_name: NAME, display_name: NAME },
   });
-  id = must(made, "Creating the sign-in").user.id;
-  console.log("Created the sign-in.");
+  id = made.error?.code === "email_exists" ? await findSignIn() : must(made, "Creating the sign-in").user.id;
+  must(
+    await admin.from("profiles").insert({ id, email, username: "claude-mcp", full_name: NAME, display_name: NAME, is_active: true, is_system: true }),
+    "Saving the profile",
+  );
+  console.log("Created the account.");
 }
-
-must(
-  await admin
-    .from("profiles")
-    .upsert({ id, email, full_name: NAME, display_name: NAME, is_active: true, is_system: true }, { onConflict: "id" }),
-  "Saving the profile",
-);
 
 const dept = must(await admin.from("departments").select("id").eq("slug", "admin").single(), "Finding the Admin department");
 const memberships = must(await admin.from("department_members").select("department_id").eq("user_id", id), "Reading its departments");
