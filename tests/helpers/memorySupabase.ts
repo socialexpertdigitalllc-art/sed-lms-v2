@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /**
  * An in-memory stand-in for a Supabase client — just enough PostgREST for the
  * assistant's action code: select (with count/head), insert, update, delete,
- * upsert; eq (a jsonb key too: "col->>key", as text) / neq / in / is / lt / lte / gt / gte / ilike / or(eq|ilike) /
+ * upsert; eq (a jsonb key too: "col->>key", as text) / neq / in / is / lt / lte / gt / gte / like / ilike / or(eq|ilike) /
  * not(in); order, limit, range, single / maybeSingle. Rows live in plain
  * arrays the test can read back. Not a general PostgREST clone.
  *
@@ -119,6 +119,7 @@ export function memorySupabase(
       lte: (c: string, v: unknown) => (filters.push((r) => r[c] != null && cmp(r[c], v) <= 0), b),
       gt: (c: string, v: unknown) => (filters.push((r) => r[c] != null && cmp(r[c], v) > 0), b),
       gte: (c: string, v: unknown) => (filters.push((r) => r[c] != null && cmp(r[c], v) >= 0), b),
+      like: (c: string, p: string) => (filters.push((r) => ilike(r[c], p) && String(r[c]).includes(p.replace(/%/g, ""))), b),
       ilike: (c: string, p: string) => (filters.push((r) => ilike(r[c], p)), b),
       or: (expr: string) => (filters.push(orFilter(expr)), b),
       not: (c: string, operator: string, v: string) => {
