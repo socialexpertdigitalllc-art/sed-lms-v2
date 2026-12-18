@@ -9,6 +9,8 @@ import { SECRET_COLUMN } from "@/lib/assistant/tools/catalog";
 export const EXTRA_SECRET_COLUMNS: Record<string, string[]> = {
   push_subscriptions: ["p256dh", "auth", "endpoint"],
   assistant_link_codes: ["code"],
+  // The push signing key (encrypted) is inside this one.
+  app_settings: ["push_vapid"],
 };
 
 /** Never listed, read or written. */

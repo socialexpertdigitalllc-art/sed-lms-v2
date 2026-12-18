@@ -34,7 +34,7 @@ export async function checkMcpAccess(admin: SupabaseClient, userId: string): Pro
   if (profile.is_active === false || profile.is_system || (bannedUntil && Date.parse(bannedUntil) > Date.now())) {
     return no(GATE_MESSAGES.inactive);
   }
-  if (!(await permissionsOf(admin, userId)).has(MCP_PERMISSION)) return no(GATE_MESSAGES.noPermission);
+  if (!(await permissionsOf(admin, userId, { strict: true })).has(MCP_PERMISSION)) return no(GATE_MESSAGES.noPermission);
   if (!(await isTechMember(admin, userId))) return no(GATE_MESSAGES.notTech);
   return { allowed: true, userId, displayName: (profile.display_name as string | null) || "Someone" };
 }

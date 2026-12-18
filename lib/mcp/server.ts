@@ -6,9 +6,9 @@ import { MCP_TOOLS, runMcpTool } from "./tools";
 
 /** The MCP server for one request. Nothing is kept between requests: the token says who it is. SERVER ONLY. */
 
-export const MCP_INSTRUCTIONS = `This is the LMS of Social Expert Digital: leads, follow-ups, tickets, money, websites, domains, the team and its settings.
+export const mcpInstructions = (person: string) => `This is the LMS of Social Expert Digital: leads, follow-ups, tickets, money, websites, domains, the team and its settings.
 
-Who you are here: you work as the "Claude (MCP)" account, with full access, on behalf of the person who connected you. What you create is credited to them, and everything you do is logged.
+Who you are here: you work as the "Claude (MCP)" account, with full access, on behalf of ${person}, who connected you. What you create is credited to them, and everything you do is logged. When they say "my leads" or "my tickets", look for ${person}: to the tools, "my" and "your own" mean the Claude (MCP) account.
 
 Reading:
 - Start with the dedicated tools (get_pipeline_summary, search_leads, get_lead_details, get_tickets_overview, get_team_performance and so on) and query_data: they know the business rules.
@@ -22,7 +22,7 @@ Changing:
 - Say what was done, and that undo_action can take it back while undo_until allows.`;
 
 export function createMcpServer(session: McpSession): Server {
-  const server = new Server({ name: "sed-lms", title: "SED LMS", version: "1.0.0" }, { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS });
+  const server = new Server({ name: "sed-lms", title: "SED LMS", version: "1.0.0" }, { capabilities: { tools: {} }, instructions: mcpInstructions(session.person.displayName) });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: MCP_TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } })),
   }));

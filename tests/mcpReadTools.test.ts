@@ -159,6 +159,7 @@ describe("secrets and the audit", () => {
   it("knows the secret columns and masks them anywhere in a call", () => {
     expect(isSecretColumn("company_mailboxes", "encrypted_password")).toBe(true);
     expect(isSecretColumn("assistant_link_codes", "code")).toBe(true);
+    expect(isSecretColumn("app_settings", "push_vapid")).toBe(true);
     expect(isSecretColumn("leads", "code")).toBe(false);
     expect(stripSecrets("push_subscriptions", { id: 1, auth: "x" })).toEqual({ id: 1 });
     expect(maskArgs({ fields: { password: "x", name: "y", list: [{ api_key: "z" }] } })).toEqual({ fields: { password: "•••", name: "y", list: [{ api_key: "•••" }] } });

@@ -112,7 +112,7 @@ on conflict do nothing;
 
 insert into public.department_permissions (department_id, permission_key)
 select d.id, p.key from public.departments d cross join public.permissions p
-where d.slug = 'admin'
+where d.slug = 'admin' and p.key <> 'mcp.access' -- Tech only (0108)
 on conflict do nothing;
 
 -- dashboard widgets: default-granted to every department

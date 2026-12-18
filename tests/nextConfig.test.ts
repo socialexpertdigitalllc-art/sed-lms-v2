@@ -20,6 +20,15 @@ describe("next.config.mjs", () => {
     expect(hosts).toEqual([...OPTIMIZED_IMAGE_HOSTS]);
   });
 
+  it("the page that connects Claude can't be shown inside another page", async () => {
+    const { default: config } = await import("../next.config.mjs");
+    const rule = (await config.headers!()).find((r: { source: string }) => r.source === "/mcp/connect");
+    expect(rule?.headers).toEqual([
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+      { key: "X-Frame-Options", value: "DENY" },
+    ]);
+  });
+
   it("keeps the settings the app relies on", async () => {
     const { default: config } = await import("../next.config.mjs");
     expect(config.experimental).toMatchObject({ proxyClientMaxBodySize: "64mb", staleTimes: { dynamic: 300, static: 300 }, cpus: 4 });

@@ -35,6 +35,16 @@ beforeEach(() => {
   }) as unknown as SupabaseClient;
 });
 
+/** Every read of `table` fails, as when the database is busy. */
+function breakTable(table: string) {
+  const from = admin.from.bind(admin);
+  const failing: object = new Proxy({}, {
+    get: (_t, key) => (key === "then" ? (done: (v: unknown) => void) => done({ data: null, error: { message: "timeout" } }) : () => failing),
+  });
+  admin.from = ((t: string) => (t === table ? failing : from(t))) as typeof admin.from;
+  return () => void (admin.from = from);
+}
+
 const refused = (reason: string) => ({ allowed: false, reason });
 
 describe("checkMcpAccess", () => {
@@ -73,6 +83,18 @@ describe("checkMcpAccess", () => {
     expect(await checkMcpAccess(admin, "techie")).toEqual(refused(GATE_MESSAGES.inactive));
     banned.techie = new Date(Date.now() - 3600_000).toISOString();
     expect((await checkMcpAccess(admin, "techie")).allowed).toBe(true);
+  });
+
+  it("a lookup that fails is an error, never a refusal or a way in, and isn't remembered", async () => {
+    // Tech holds it, this person is denied it: losing the overrides must not let them in.
+    db.tables.department_permissions.push({ department_id: "d-tech", permission_key: "mcp.access" });
+    for (const table of ["department_members", "department_permissions", "user_permission_overrides", "departments"]) {
+      const mend = breakTable(table);
+      await expect(cachedMcpAccess(admin, "techie"), table).rejects.toThrow(/Could not check/);
+      mend();
+      expect(await cachedMcpAccess(admin, "techie"), table).toMatchObject({ allowed: true });
+      invalidateMcpAccess();
+    }
   });
 
   it("refuses the Claude account itself", async () => {

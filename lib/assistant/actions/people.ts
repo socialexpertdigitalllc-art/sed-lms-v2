@@ -29,13 +29,20 @@ export async function usersWithPermission(admin: SupabaseClient, key: string): P
   return (active ?? []).filter((p) => !p.is_system).map((p) => p.id as string);
 }
 
-/** Someone's effective permissions, read with the service role (no session needed). */
-export async function permissionsOf(admin: SupabaseClient, userId: string): Promise<Set<string>> {
-  const { data: memberships } = await admin.from("department_members").select("department_id").eq("user_id", userId);
-  const deptIds = (memberships ?? []).map((m) => m.department_id as string);
-  const dept = deptIds.length ? ((await admin.from("department_permissions").select("permission_key").in("department_id", deptIds)).data ?? []) : [];
-  const { data: overrides } = await admin.from("user_permission_overrides").select("permission_key, is_granted, expires_at").eq("user_id", userId);
-  return resolvePermissions(dept as { permission_key: string }[], (overrides ?? []) as OverrideRow[]);
+/**
+ * Someone's effective permissions, read with the service role (no session needed).
+ * `strict`: a read that fails throws, instead of counting as "holds nothing".
+ */
+export async function permissionsOf(admin: SupabaseClient, userId: string, { strict = false } = {}): Promise<Set<string>> {
+  const rows = <T>({ data, error }: { data: T[] | null; error: { message: string } | null }): T[] => {
+    if (strict && error) throw new Error(`Could not check permissions: ${error.message}`);
+    return data ?? [];
+  };
+  const memberships = rows(await admin.from("department_members").select("department_id").eq("user_id", userId));
+  const deptIds = memberships.map((m) => m.department_id as string);
+  const dept = deptIds.length ? rows(await admin.from("department_permissions").select("permission_key").in("department_id", deptIds)) : [];
+  const overrides = rows(await admin.from("user_permission_overrides").select("permission_key, is_granted, expires_at").eq("user_id", userId));
+  return resolvePermissions(dept as { permission_key: string }[], overrides as OverrideRow[]);
 }
 
 /** The signed-in person's permissions (their session), falling back to a service-role read. */

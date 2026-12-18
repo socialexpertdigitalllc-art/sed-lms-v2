@@ -115,6 +115,8 @@ describe("using it", () => {
     const init = (await (await send("initialize", INIT)).json()) as { result: { serverInfo: { name: string }; instructions: string } };
     expect(init.result.serverInfo.name).toBe("sed-lms");
     expect(init.result.instructions).toMatch(/prepare_action/);
+    // "my leads" is Sam's, not the Claude account's.
+    expect(init.result.instructions).toMatch(/on behalf of Sam\b/);
     const { result } = (await (await send("tools/list")).json()) as { result: { tools: { name: string; annotations: object; inputSchema: { type: string } }[] } };
     expect(result.tools.map((t) => t.name)).toEqual(MCP_TOOLS.map((t) => t.name));
     expect(new Set(result.tools.map((t) => t.name)).size).toBe(result.tools.length);

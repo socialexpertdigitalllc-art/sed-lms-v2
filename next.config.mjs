@@ -15,6 +15,18 @@ process.env.TZ = "America/Los_Angeles";
 
 /** @type {import("next").NextConfig} */
 const nextConfig = {
+  // "Allow Claude" must be a click on our own page, never on one laid over it.
+  async headers() {
+    return [
+      {
+        source: "/mcp/connect",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+    ];
+  },
   experimental: {
     // With a middleware/proxy present, Next buffers every request body and
     // TRUNCATES it at 10MB by default — a >10MB site-zip upload then reaches

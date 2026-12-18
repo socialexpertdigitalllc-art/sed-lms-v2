@@ -7,6 +7,9 @@
 -- Design: docs/superpowers/specs/2026-11-19-lms-mcp-design.md
 -- Runbook: docs/sops/claude-mcp.md
 
+-- Give up rather than hold the app up behind a long-running query; run it again.
+set local lock_timeout = '5s';
+
 -- 1. The permission. Not granted to anyone here: it is given person by person
 --    (or to the Tech department), and only inside Tech (see the triggers).
 insert into public.permissions (key, name, description, category, is_sensitive) values
@@ -165,7 +168,8 @@ begin
     join pg_catalog.pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
     cross join lateral (select a.attname::text ~* secret
       or (c.relname = 'push_subscriptions' and a.attname in ('p256dh', 'auth', 'endpoint'))
-      or (c.relname = 'assistant_link_codes' and a.attname = 'code') as is_secret) s
+      or (c.relname = 'assistant_link_codes' and a.attname = 'code')
+      or (c.relname = 'app_settings' and a.attname = 'push_vapid') as is_secret) s
     where n.nspname = 'public' and c.relkind in ('r', 'p')
     group by c.oid, c.relname
   loop
@@ -230,6 +234,15 @@ begin
   if position(';' in q) > 0 then
     raise exception 'One statement only: the query can''t contain a semicolon.' using errcode = '22023';
   end if;
+  -- These reach past the query: settings and locks outlive it on the shared
+  -- connection, and the rest run or spell out text this check can't see.
+  if q ~* '(set_config|current_setting|pg_(try_)?advisory|_to_xml|u&["''])' then
+    raise exception 'The query uses a function that isn''t allowed here.' using errcode = '22023';
+  end if;
+  -- The API keeps the request's headers, and so the service key, in settings
+  -- any role can read. Gone before the query runs.
+  perform set_config(s, '{}', true) from unnest(array['request.headers', 'request.cookies', 'request.jwt.claims']) s;
+  perform set_config(s, '', true) from unnest(array['request.jwt', 'request.jwt.claim.role', 'request.jwt.claim.sub', 'request.jwt.claim.email']) s;
   perform set_config('transaction_read_only', 'on', true);
   -- The newline keeps a trailing "--" comment from swallowing the wrapper.
   execute 'select coalesce(jsonb_agg(to_jsonb(mcp_row)), ''[]''::jsonb) from (select * from (' || q || E'\n) mcp_inner limit 1001) mcp_row' into found;
