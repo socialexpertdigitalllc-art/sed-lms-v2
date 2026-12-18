@@ -5,7 +5,7 @@ import { login, type LoginState } from "./actions";
 import { BrandMark } from "@/components/branding/BrandMark";
 import type { Branding } from "@/lib/settings/appSettings";
 
-export function LoginForm({ branding }: { branding: Branding }) {
+export function LoginForm({ branding, next }: { branding: Branding; next: string | null }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(
     login,
     null
@@ -17,6 +17,7 @@ export function LoginForm({ branding }: { branding: Branding }) {
         action={action}
         className="w-[380px] bg-surface border border-border rounded-lg p-8 shadow-sm"
       >
+        {next && <input type="hidden" name="next" value={next} />}
         <div className="flex items-center gap-2.5 mb-6">
           <BrandMark
             companyName={branding.companyName}

@@ -58,7 +58,7 @@ export default async function DeptDetail({
     // Assignable = active people who are NOT closers (the database refuses a
     // closer under a closer; the picker simply never offers one).
     const agents = directory
-      .filter((u) => u.is_active && !closerIds.includes(u.id))
+      .filter((u) => u.is_active && !u.is_system && !closerIds.includes(u.id))
       .map((u) => ({ id: u.id, name: u.display_name ?? "—" }));
 
     closerTeams = {

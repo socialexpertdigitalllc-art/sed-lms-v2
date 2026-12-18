@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Pill } from "@/components/common/Panel";
 
 /** Rows come straight from a Supabase nested select; the client infers nested
  *  embeds loosely, so we accept the dynamic shape and read it defensively. */
@@ -8,6 +9,7 @@ type UserRow = {
   username: string | null;
   display_name: string | null;
   is_active: boolean;
+  is_system?: boolean;
   created_at: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   department_members: any[] | null;
@@ -45,6 +47,7 @@ export function UserTable({ users }: { users: UserRow[] }) {
                 <div className="font-medium text-text">
                   {u.display_name ?? "—"}
                   {u.username && <span className="font-mono text-xs text-text-faint ml-2">@{u.username}</span>}
+                  {u.is_system && <Pill className="ml-2">System account</Pill>}
                 </div>
                 <div className="text-text-faint text-xs">{u.email}</div>
               </td>

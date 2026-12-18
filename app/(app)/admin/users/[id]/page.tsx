@@ -3,6 +3,7 @@ import { getUserPermissions } from "@/lib/permissions/resolver";
 import { UserManager } from "@/components/admin/UserManager";
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/common/BackLink";
+import { Pill } from "@/components/common/Panel";
 
 export default async function UserDetail({
   params,
@@ -18,7 +19,7 @@ export default async function UserDetail({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, email, username, display_name, full_name, is_active")
+    .select("id, email, username, display_name, full_name, is_active, is_system")
     .eq("id", id)
     .single();
   if (!profile) notFound();
@@ -55,6 +56,7 @@ export default async function UserDetail({
       <BackLink href="/admin/users" label="Users" />
       <h1 className="text-xl font-semibold text-text mt-2">
         {profile.display_name ?? profile.email}
+        {profile.is_system && <Pill className="ml-2 align-middle">System account</Pill>}
       </h1>
       <p className="text-sm text-text-muted mb-6">{profile.email}</p>
 

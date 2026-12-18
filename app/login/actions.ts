@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { safeNext } from "@/lib/auth/safeNext";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 
@@ -47,7 +48,7 @@ export async function login(
     // best-effort; never block login
   }
 
-  redirect("/dashboard");
+  redirect(safeNext(formData.get("next")) ?? "/dashboard");
 }
 
 export async function logout(formData?: FormData) {

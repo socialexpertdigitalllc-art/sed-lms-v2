@@ -36,6 +36,7 @@ export async function GET() {
       .from("profiles")
       .select("id, display_name")
       .eq("is_active", true)
+      .eq("is_system", false)
       .neq("id", auth.userId)
       .order("display_name"),
   ]);

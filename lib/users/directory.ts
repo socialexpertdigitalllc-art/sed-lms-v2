@@ -15,7 +15,7 @@ import { ttlCached, ttlInvalidate } from "@/lib/cache/ttl";
  *
  * Names are not sensitive inside the company (they already appear in every
  * assignment picker), so this reads through the service-role client and
- * returns ONLY id / display_name / is_active — never emails or any other
+ * returns ONLY id / display_name / is_active / is_system — never emails or any other
  * profile column.
  *
  * Cached two ways: React's request cache dedupes it within one render, and a
@@ -27,6 +27,8 @@ export interface DirectoryUser {
   id: string;
   display_name: string | null;
   is_active: boolean;
+  /** An account nobody signs in to: Claude (MCP). Its name resolves; it is never offered. */
+  is_system: boolean;
 }
 
 export const getUserDirectory = cache(
@@ -35,7 +37,7 @@ export const getUserDirectory = cache(
       const admin = createAdminClient();
       const { data } = await admin
         .from("profiles")
-        .select("id, display_name, is_active")
+        .select("id, display_name, is_active, is_system")
         .order("display_name");
       return (data ?? []) as DirectoryUser[];
     }),
@@ -47,7 +49,7 @@ export function invalidateUserDirectory(): void {
 
 /** Assignment pickers show only people who can still be assigned work. */
 export async function getActiveUsers(): Promise<DirectoryUser[]> {
-  return (await getUserDirectory()).filter((u) => u.is_active);
+  return (await getUserDirectory()).filter((u) => u.is_active && !u.is_system);
 }
 
 /** id -> display name, with a caller-chosen fallback for unknown ids. */

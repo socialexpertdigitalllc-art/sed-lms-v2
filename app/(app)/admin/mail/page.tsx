@@ -25,6 +25,7 @@ export default async function CompanyMailPage() {
     .from("profiles")
     .select("id, display_name")
     .eq("is_active", true)
+    .eq("is_system", false)
     .order("display_name");
 
   const owners = (profiles ?? []).map((p) => ({ id: p.id, name: p.display_name ?? "—" }));

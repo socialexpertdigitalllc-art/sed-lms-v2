@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/auth/safeNext";
 import { SIGNED_PREVIEW_PATH } from "@/lib/preview/signedPath";
 
 /** Reject rather than let a stalled auth call hold the request open forever. */
@@ -149,11 +150,16 @@ export async function updateSession(request: NextRequest) {
     SIGNED_PREVIEW_PATH.test(path);
 
   if (!user && !isPublic) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    const login = new URL("/login", request.url);
+    // A page remembers where the person was going (Claude's connect page needs
+    // it); an API call or a form post has nowhere to go back to.
+    const next = request.method === "GET" && !path.startsWith("/api/") ? safeNext(path + request.nextUrl.search) : null;
+    if (next) login.searchParams.set("next", next);
+    return NextResponse.redirect(login);
   }
   // Signed-in users skip the login form, but may still browse the marketing site.
   if (user && path === "/login") {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return NextResponse.redirect(new URL(safeNext(request.nextUrl.searchParams.get("next")) ?? "/dashboard", request.url));
   }
 
   return response;

@@ -20,7 +20,7 @@ export default async function AdminNotificationsPage() {
   const admin = createAdminClient();
   const [rules, { data: users }] = await Promise.all([
     getAllRules(),
-    admin.from("profiles").select("id, display_name").eq("is_active", true).order("display_name"),
+    admin.from("profiles").select("id, display_name").eq("is_active", true).eq("is_system", false).order("display_name"),
   ]);
 
   return (

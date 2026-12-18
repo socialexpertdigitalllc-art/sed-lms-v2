@@ -183,7 +183,8 @@ async function computeCounts(userId: string): Promise<Record<string, number>> {
         const { count, error } = await admin
           .from("profiles")
           .select("*", { count: "exact", head: true })
-          .eq("is_active", true);
+          .eq("is_active", true)
+          .eq("is_system", false);
         if (error) throw error;
         return count ?? 0;
       })

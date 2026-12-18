@@ -22,6 +22,7 @@ export default async function NewLeadPage() {
         .from("profiles")
         .select("id, display_name")
         .eq("is_active", true)
+        .eq("is_system", false)
         .order("display_name")
     : { data: [] };
 

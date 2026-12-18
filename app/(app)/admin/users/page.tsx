@@ -7,7 +7,7 @@ export default async function UsersPage() {
   const { data: users } = await supabase
     .from("profiles")
     .select(
-      "id, email, username, display_name, is_active, created_at, department_members!department_members_user_id_fkey(departments(name, color))"
+      "id, email, username, display_name, is_active, is_system, created_at, department_members!department_members_user_id_fkey(departments(name, color))"
     )
     .order("created_at", { ascending: false });
   const { data: departments } = await supabase

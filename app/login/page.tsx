@@ -1,4 +1,5 @@
 import { getBranding } from "@/lib/settings/appSettings";
+import { safeNext } from "@/lib/auth/safeNext";
 import { LoginForm } from "./LoginForm";
 import { ClearLeadsCache } from "@/components/leads/ClearLeadsCache";
 
@@ -7,12 +8,12 @@ import { ClearLeadsCache } from "@/components/leads/ClearLeadsCache";
 // this page at build time, freezing the brand shown here until the next deploy.
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
-  const branding = await getBranding();
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
+  const [branding, { next }] = await Promise.all([getBranding(), searchParams]);
   return (
     <>
       <ClearLeadsCache />
-      <LoginForm branding={branding} />
+      <LoginForm branding={branding} next={safeNext(next)} />
     </>
   );
 }

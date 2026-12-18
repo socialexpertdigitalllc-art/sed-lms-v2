@@ -33,9 +33,10 @@ export async function resolveRecipients(rule: NotificationRule, ctx: NotifyConte
     const { data: depts } = await admin.from("departments").select("id, slug").in("slug", departmentSlugs(rule.target_departments));
     const idToSlug = new Map((depts ?? []).map((d) => [d.id, d.slug]));
     const { data: mem } = await admin.from("department_members")
-      .select("department_id, user_id, profiles!department_members_user_id_fkey(id)")
+      .select("department_id, user_id, profiles!department_members_user_id_fkey(id, is_system)")
       .in("department_id", (depts ?? []).map((d) => d.id));
-    for (const m of (mem ?? []) as { department_id: string; user_id: string }[]) {
+    for (const m of (mem ?? []) as unknown as { department_id: string; user_id: string; profiles?: { is_system?: boolean } | null }[]) {
+      if (m.profiles?.is_system) continue;
       const slug = idToSlug.get(m.department_id); if (!slug) continue;
       (deptMembers[slug] ??= []).push(m.user_id);
     }

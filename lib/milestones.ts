@@ -96,7 +96,7 @@ export async function celebrationFor(admin: Admin, userId: string, now = new Dat
   const [mine, closed, team] = await Promise.all([
     admin.from("leads").select("id", { count: "exact", head: true }).is("deleted_at", null).eq("agent_id", userId),
     admin.from("leads").select("id", { count: "exact", head: true }).is("deleted_at", null).eq("status", "Closed"),
-    admin.from("profiles").select("id", { count: "exact", head: true }).not("is_active", "is", false),
+    admin.from("profiles").select("id", { count: "exact", head: true }).not("is_active", "is", false).not("is_system", "is", true),
   ]);
   return {
     milestone,

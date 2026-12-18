@@ -25,8 +25,8 @@ export async function usersWithPermission(admin: SupabaseClient, key: string): P
     else ids.delete(o.user_id as string);
   }
   if (!ids.size) return [];
-  const { data: active } = await admin.from("profiles").select("id").in("id", [...ids]).eq("is_active", true);
-  return (active ?? []).map((p) => p.id as string);
+  const { data: active } = await admin.from("profiles").select("id, is_system").in("id", [...ids]).eq("is_active", true);
+  return (active ?? []).filter((p) => !p.is_system).map((p) => p.id as string);
 }
 
 /** Someone's effective permissions, read with the service role (no session needed). */

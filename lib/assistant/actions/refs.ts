@@ -202,10 +202,12 @@ const KINDS: Record<RefKind, KindSpec> = {
       let rows = await many(
         ctx.admin
           .from("profiles")
-          .select("id, display_name, email, username, is_active")
+          .select("id, display_name, email, username, is_active, is_system")
           .or(`display_name.ilike.%${term}%,email.ilike.%${term}%,username.ilike.%${term}%,full_name.ilike.%${term}%`)
           .limit(12),
       );
+      // Claude (MCP) is nobody to assign, message or manage by name.
+      rows = rows.filter((r) => !r.is_system);
       if (filter === "active") rows = rows.filter((r) => r.is_active !== false);
       if (filter?.startsWith("dept:")) {
         const slug = filter.slice(5);
