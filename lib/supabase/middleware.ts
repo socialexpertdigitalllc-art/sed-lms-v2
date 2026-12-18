@@ -142,6 +142,16 @@ export async function updateSession(request: NextRequest) {
     // which each route verifies before anything else (lib/sedcms/
     // signature.ts). Pinned by tests/sedcmsMiddleware.test.ts.
     path.startsWith("/api/internal/sedcms/") ||
+    // The MCP server Claude connects to, its sign-in endpoints, and the two
+    // documents that say where they are: Claude calls these with no session.
+    // /api/mcp checks a bearer token on every request (lib/mcp/authenticate.ts)
+    // and the Allow endpoint its own session. /mcp/connect, where a person
+    // decides, stays behind the login.
+    path === "/api/mcp" ||
+    path.startsWith("/api/mcp/oauth/") ||
+    path === "/.well-known/oauth-protected-resource" ||
+    path === "/.well-known/oauth-protected-resource/api/mcp" ||
+    path === "/.well-known/oauth-authorization-server" ||
     // Signed site previews: the sandboxed preview page has no cookie to send
     // with its own page and asset requests, so they carry a signed path
     // segment instead, which the preview route verifies (lib/preview/
