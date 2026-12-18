@@ -194,7 +194,9 @@ export interface StoredAction {
   status: ActionStatus;
   result: (ExecResult & { data?: Record<string, unknown> }) | null;
   error: string | null;
-  source: "chat" | "telegram" | "whatsapp" | "rule" | "suggestion" | "recipe" | "scheduler";
+  source: "chat" | "telegram" | "whatsapp" | "rule" | "suggestion" | "recipe" | "scheduler" | "mcp";
+  /** Who the action was made for, when the Claude (MCP) account made it. */
+  on_behalf_of?: string | null;
   approver_id: string | null;
   approval_note: string | null;
   decided_at: string | null;
