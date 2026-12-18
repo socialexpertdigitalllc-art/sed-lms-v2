@@ -19,7 +19,11 @@ let tables: Record<string, Row[]>;
 
 beforeEach(async () => {
   users = Array.from({ length: 60 }, (_, i) => ({ id: `u${i}`, email: `person${i}@x.test` }));
-  tables = { profiles: [], departments: [{ id: "d-admin", slug: "admin" }, { id: "d-sales", slug: "sales" }], department_members: [] };
+  tables = { profiles: [], departments: [{ id: "d-admin", slug: "admin" }, { id: "d-sales", slug: "sales" }], department_members: [],
+    permissions: ["leads.view", "wge.manage", "mcp.access"].map((key) => ({ key })),
+    department_permissions: [{ department_id: "d-admin", permission_key: "leads.view" }],
+    user_permission_overrides: [],
+  };
   server = createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -50,8 +54,11 @@ beforeEach(async () => {
       if (req.method === "POST") {
         for (const row of [body].flat() as Row[]) {
           if (name === "profiles" && !row.username) return send(400, { code: "23502", message: 'null value in column "username" of relation "profiles" violates not-null constraint' });
-          const held = tables[name].find((r) => r.id && r.id === row.id);
-          if (held) Object.assign(held, row);
+          const same = (url.searchParams.get("on_conflict") ?? "id").split(",");
+          const held = tables[name].find((r) => same.every((c) => r[c] !== undefined && r[c] === row[c]));
+          if (held) {
+            if (!String(req.headers.prefer).includes("ignore-duplicates")) Object.assign(held, row);
+          }
           else tables[name].push(name === "profiles" ? { is_active: true, ...row } : row);
         }
         return send(201, null);
@@ -82,6 +89,11 @@ describe("create-claude-account", () => {
     expect(tables.department_members).toEqual([{ department_id: "d-admin", user_id: "claude-id" }]);
   });
 
+  it("gives it the permissions Admin doesn't hold, except connecting Claude", async () => {
+    await run();
+    expect(tables.user_permission_overrides).toEqual([{ user_id: "claude-id", permission_key: "wge.manage", is_granted: true }]);
+  });
+
   it("finishes a run that stopped after the sign-in", async () => {
     users.push({ id: "claude-id", email: EMAIL });
     const { out } = await run();
@@ -93,9 +105,12 @@ describe("create-claude-account", () => {
     users.push({ id: "claude-id", email: EMAIL });
     tables.profiles.push({ ...ready, is_system: false, is_active: false });
     tables.department_members.push({ department_id: "d-sales", user_id: "claude-id" });
+    tables.user_permission_overrides.push({ user_id: "claude-id", permission_key: "wge.manage", is_granted: false });
     const { out } = await run();
     expect(out).toMatch(/is ready: claude-id/);
     expect(out).toMatch(/deactivated/);
+    // A permission someone took away on purpose stays away.
+    expect(tables.user_permission_overrides).toEqual([expect.objectContaining({ is_granted: false })]);
     expect(tables.profiles[0]).toMatchObject({ is_system: true, is_active: false });
     expect(tables.department_members).toEqual([{ department_id: "d-admin", user_id: "claude-id" }]);
   });

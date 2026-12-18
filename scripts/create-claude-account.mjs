@@ -64,4 +64,18 @@ if (!memberships.some((m) => m.department_id === dept.id)) {
 if (memberships.some((m) => m.department_id !== dept.id)) {
   must(await admin.from("department_members").delete().eq("user_id", id).neq("department_id", dept.id), "Leaving other departments");
 }
+
+// Claude holds every permission, and Admin doesn't have them all. Connecting
+// Claude is for people only. One taken away on purpose stays away.
+const all = must(await admin.from("permissions").select("key"), "Reading the permissions").map((p) => p.key);
+const viaAdmin = must(await admin.from("department_permissions").select("permission_key").eq("department_id", dept.id), "Reading Admin's permissions").map((p) => p.permission_key);
+const missing = all.filter((key) => key !== "mcp.access" && !viaAdmin.includes(key));
+if (missing.length) {
+  must(
+    await admin
+      .from("user_permission_overrides")
+      .upsert(missing.map((permission_key) => ({ user_id: id, permission_key, is_granted: true })), { onConflict: "user_id,permission_key", ignoreDuplicates: true }),
+    "Giving it the permissions Admin doesn't hold",
+  );
+}
 console.log(`${NAME} is ready: ${id}`);

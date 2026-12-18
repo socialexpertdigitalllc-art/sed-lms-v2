@@ -9,7 +9,8 @@ The server is `https://lms.sedsolutions.online/api/mcp`. The design is in
 - A person connects Claude by signing in to the LMS with their own account and
   pressing Allow.
 - Claude then works as the hidden **Claude (MCP)** account. It is in the Admin
-  department, so it holds every permission.
+  department and is given what Admin doesn't hold, so it has every permission
+  except connecting Claude.
 - What it creates is credited to the person who asked. The Activity Log shows
   Claude (MCP) as the actor, with `requested_by` naming the person.
 - Email, reminders, notifications, feedback, lead tags, rules and sheet
@@ -96,6 +97,8 @@ the account's address, and has to be the same for the script and the app.
 - **A new column holding a secret** whose name doesn't give it away: add it to
   `EXTRA_SECRET_COLUMNS` in `lib/mcp/secrets.ts` **and** to the same list in
   `mcp_refresh_reader_grants()` (a new migration), then run the line above.
+- **A new permission** that Admin doesn't get: run the account script again
+  (above), or Claude won't have it.
 - **A new SED AI action** appears to Claude by itself. **A new SED AI read
   tool** has to be added to `REEXPOSED_TOOL_NAMES` in `lib/mcp/tools/sedai.ts`.
 
