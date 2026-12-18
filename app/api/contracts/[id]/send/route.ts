@@ -9,6 +9,7 @@ import { renderContractPdf } from "@/lib/contracts/ContractDocument";
 import { signatureRenderArgs } from "@/lib/contracts/pdf";
 import { notify } from "@/lib/notifications/notify";
 import type { ContractRow } from "@/lib/contracts/types";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 export const runtime = "nodejs";
 
@@ -28,6 +29,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const { data: c } = await admin.from("contracts").select("*").eq("id", id).maybeSingle();
   if (!c) return NextResponse.json({ error: "Contract not found" }, { status: 404 });
   const contract = c as ContractRow;
+  // On a HitList lead this person can't see ("View HitList Leads").
+  if (contract.lead_id && (await isLeadHidden(admin, perms, contract.lead_id))) {
+    return NextResponse.json({ error: "Contract not found" }, { status: 404 });
+  }
 
   if (contract.status === "sent") return NextResponse.json({ error: "Contract already sent — resend creates a new record" }, { status: 409 });
   if (!contract.mailbox_id) return NextResponse.json({ error: "No sending mailbox on this contract" }, { status: 409 });

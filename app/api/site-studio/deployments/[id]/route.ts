@@ -3,6 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { guard, guardError } from "@/lib/site-studio/service/guard";
 import { deleteSubdomain, subFromWebsiteLink } from "@/lib/template-engine/directadmin";
 import { hostingerConfigured, deleteWebsite } from "@/lib/hostinger/client";
+import { deleteVpsSite, isStaticVpsSite } from "@/lib/vps/client";
+import { vpsSiteFor } from "@/lib/vps/route";
 import { isProtectedDomain } from "@/lib/site-studio/deploy/protected";
 import { noteWebsiteLinkChange } from "@/lib/sedcms/links";
 import { clearSiteReview } from "@/lib/leads/siteReview";
@@ -89,15 +91,33 @@ export async function DELETE(req: Request, ctx: Ctx) {
         { status: 403 },
       );
     }
-    if (!hostingerConfigured()) {
-      return NextResponse.json(
-        { error: `This site lives on ${domain} (custom domain) and Hostinger is not configured to remove it.` },
-        { status: 422 },
-      );
+    const onVps = await vpsSiteFor(domain);
+    if (onVps === "error") {
+      return NextResponse.json({ error: `${domain} is hosted on the VPS, which could not be reached — try again.` }, { status: 502 });
     }
-    const removed = await deleteWebsite(domain);
-    if (!removed.ok) {
-      return NextResponse.json({ error: `Could not remove ${domain} from hosting: ${removed.message ?? "failed"}` }, { status: 502 });
+    if (onVps) {
+      // the VPS backs the files up before it removes the site
+      if (!isStaticVpsSite(onVps.site)) {
+        return NextResponse.json(
+          { error: `${onVps.domain} is a ${onVps.site.application ?? onVps.site.type} site on the VPS — remove it in CloudPanel.` },
+          { status: 422 },
+        );
+      }
+      const removed = await deleteVpsSite(onVps.domain);
+      if (!removed.ok) {
+        return NextResponse.json({ error: `Could not remove ${onVps.domain} from the VPS: ${removed.message ?? "failed"}` }, { status: 502 });
+      }
+    } else {
+      if (!hostingerConfigured()) {
+        return NextResponse.json(
+          { error: `This site lives on ${domain} (custom domain) and Hostinger is not configured to remove it.` },
+          { status: 422 },
+        );
+      }
+      const removed = await deleteWebsite(domain);
+      if (!removed.ok) {
+        return NextResponse.json({ error: `Could not remove ${domain} from hosting: ${removed.message ?? "failed"}` }, { status: 502 });
+      }
     }
   }
 

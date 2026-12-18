@@ -2,6 +2,8 @@
 export type FormEndpointStatus = "active" | "paused";
 export type FormDeliveryStatus = "pending" | "sending" | "sent" | "failed" | "skipped";
 export type FormSpamReason = "honeypot" | "origin" | "rate_ip" | "rate_daily" | "manual";
+/** A customer review awaiting, or after, the client's decision (lib/forms/review.ts). */
+export type FormReviewStatus = "pending" | "published" | "declined";
 
 /** Row of public.form_endpoints. */
 export interface FormEndpointRow {
@@ -50,6 +52,13 @@ export interface FormSubmissionRow {
   mailbox_id: string | null;
   read_at: string | null;
   created_at: string;
+  /** Reviews only (form_kind=review); null for every other submission. Migration 0104. */
+  review_status: FormReviewStatus | null;
+  /** Published wording after a staff typo fix; null = the submitted text. */
+  review_text: string | null;
+  review_decided_at: string | null;
+  review_decided_via: "email" | "lms" | null;
+  review_decided_by: string | null;
 }
 
 export const MAX_DELIVERY_ATTEMPTS = 5;

@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { actingAs, canActForAgent } from "@/lib/teams/closers";
 import { isLogoTableMissing, LogoError, LOGO_MIGRATION_MESSAGE } from "./store";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 /**
  * Who may use the logo generator on a lead: exactly who may edit the lead's
@@ -46,6 +47,7 @@ export async function logoAccess(leadId: string): Promise<LogoAccess> {
   const { data } = await admin.from("leads").select(LOGO_LEAD_COLUMNS).eq("id", leadId).is("deleted_at", null).maybeSingle();
   const lead = data as LogoLead | null;
   if (!lead) return no("Lead not found", 404);
+  if (await isLeadHidden(admin, perms, lead.id)) return no("Lead not found", 404);
   if (!perms.has("leads.view_all") && lead.agent_id !== user.id && !(await canActForAgent(admin, user.id, lead.agent_id))) {
     return no("You can only modify your own leads.", 403);
   }

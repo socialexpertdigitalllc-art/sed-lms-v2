@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { getCapture } from "@/lib/photo-capture/store";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     .is("deleted_at", null)
     .single();
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (await isLeadHidden(admin, perms, id)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   // Ownership scope (defense-in-depth mirror of the leads read policy):
   // getCapture() uses the service-role admin client, which bypasses RLS

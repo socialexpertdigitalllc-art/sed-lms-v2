@@ -18,6 +18,10 @@ export type GoLiveResult =
       snapshot: string | null;
       snapshotError: string | null;
       ssl: string | null;
+      /** where the site now lives */
+      hosting: "vps" | "hostinger";
+      /** VPS only: what happened to the domain's DNS */
+      dns: string | null;
     }
   | { ok: false; status: number; error: string; pending?: boolean; step?: string };
 
@@ -38,6 +42,8 @@ export async function goLiveOnDomain(input: {
   /** The lead the site belongs to, when the deployment row doesn't say (a
    *  staging site tracked late, whose row couldn't take the lead). */
   leadId?: string | null;
+  /** "vps": put it on the VPS whatever LIVE_HOSTING_TARGET says (Domains → On the VPS). */
+  hosting?: "vps" | "hostinger";
 }): Promise<GoLiveResult> {
   const { admin, deploymentId: id, domain, actorId } = input;
   const daDomain = process.env.DA_DOMAIN ?? "";
@@ -78,7 +84,7 @@ export async function goLiveOnDomain(input: {
     : { data: null };
 
   const now = new Date().toISOString();
-  const pushed = await pushStagingToDomain({ admin, sub, domain, nowIso: now });
+  const pushed = await pushStagingToDomain({ admin, sub, domain, nowIso: now, hosting: input.hosting });
   if (!pushed.ok) {
     // a setup still running is a "come back shortly", not a failure
     if (!pushed.pending) await logFailure(pushed.step, pushed.error);
@@ -91,7 +97,7 @@ export async function goLiveOnDomain(input: {
   const priorUrl = row.url as string;
   await admin
     .from("studio_deployments")
-    .update({ url, docroot: pushed.website.root_directory, updated_at: now })
+    .update({ url, docroot: pushed.docroot, updated_at: now })
     .eq("id", id)
     .eq("status", "live");
   const priorLink = lead?.website_link ?? null;
@@ -125,6 +131,8 @@ export async function goLiveOnDomain(input: {
       settled: pushed.settled,
       snapshot: pushed.snapshot,
       ssl: pushed.ssl,
+      hosting: pushed.hosting,
+      dns: pushed.dns,
     },
   });
 
@@ -140,6 +148,8 @@ export async function goLiveOnDomain(input: {
     snapshot: pushed.snapshot,
     snapshotError: pushed.snapshotError,
     ssl: pushed.ssl,
+    hosting: pushed.hosting,
+    dns: pushed.dns,
   };
 }
 

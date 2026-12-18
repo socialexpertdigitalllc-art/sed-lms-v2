@@ -1,0 +1,15 @@
+[Unit]
+Description=SED VPS agent (LMS hosting API, localhost only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/sed-agent/sed_agent.py
+Restart=always
+RestartSec=3
+User=root
+# no ProtectSystem: clpctl writes nginx vhosts and certificates under /etc
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

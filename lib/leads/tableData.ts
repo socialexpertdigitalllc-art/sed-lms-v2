@@ -6,6 +6,7 @@ import type { LeadTag } from "@/lib/leads/types";
 import { getUserDirectory } from "@/lib/users/directory";
 import { getTeamAgentIds } from "@/lib/teams/closers";
 import { loadHitlist, type HitlistMap } from "@/lib/hitlist/store";
+import { loadClosers, loadHitlistAssignees, type Closer, type HitlistAssignees } from "@/lib/hitlist/closers";
 
 /** department_members joined to profiles, as the select below returns it. */
 type MemberRow = { profiles: { id: string; display_name: string | null } | null };
@@ -30,7 +31,7 @@ export async function loadLeadsTableData() {
 
   // Independent reads fire together. `department_members` still follows because
   // it depends on the resolved `salesDept.id`.
-  const [hitlist, agents, { data: salesDept }, { data: tagsData }, teamAgentIds, { data: sentRows }] =
+  const [hitlist, agents, { data: salesDept }, { data: tagsData }, teamAgentIds, { data: sentRows }, hitlistAssignees, closers] =
     await Promise.all([
       canViewHitlist ? loadHitlist(admin) : Promise.resolve(undefined as HitlistMap | undefined),
       getUserDirectory(),
@@ -40,6 +41,9 @@ export async function loadLeadsTableData() {
       // Drives the "My team" scope on the table (migration 0069).
       user ? getTeamAgentIds(admin, user.id) : Promise.resolve([] as string[]),
       admin.from("contracts").select("lead_id, status").eq("status", "sent"),
+      // Who each HitList lead is assigned to, and the closers an admin can pick.
+      canViewHitlist ? loadHitlistAssignees(admin) : Promise.resolve({} as HitlistAssignees),
+      canManageHitlist ? loadClosers(admin) : Promise.resolve([] as Closer[]),
     ]);
 
   const agentNameById: Record<string, string> = {};
@@ -76,6 +80,8 @@ export async function loadLeadsTableData() {
       teamAgentIds,
       hitlist,
       canManageHitlist,
+      hitlistAssignees,
+      closers,
     },
   };
 }

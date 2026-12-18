@@ -85,6 +85,8 @@ export const LIVE_ROUTES: LiveRoute[] = [
   },
   { pattern: /^\/admin\/permissions$/, tables: ["permissions", "department_permissions"] },
   { pattern: /^\/admin\/logs$/, tables: ["activity_log", "profiles"], minGapMs: 10_000 },
+  // VPS Monitor: its data lives on the VPS; the page polls the agent itself (every 30 s)
+  { pattern: /^\/admin\/vps$/, self: true },
   { pattern: /^\/admin\/mail$/, tables: ["company_mailboxes", "profiles"] },
   { pattern: /^\/admin\/notifications$/, tables: ["notification_rules", "profiles"] },
   { pattern: /^\/admin\/settings$/, tables: ["company_mailboxes"] },

@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Building2, PhoneCall, Ticket, BarChart3, MessageSquare,
   CreditCard, Bell, LayoutList, ListChecks, Sparkles, Globe, Bot, LineChart, Cog,
-  Users, Building, ShieldCheck, ScrollText, Upload, Puzzle, BellRing, Pin, PinOff,
+  Users, Building, ShieldCheck, ScrollText, Server, Upload, Puzzle, BellRing, Pin, PinOff,
   Settings, LayoutTemplate, Library, Mail, FileText, Inbox, MailCheck, Cpu, Wand2, Hammer, Images,
   ClipboardList, ChevronDown, Plus, Earth, SearchCheck, Star,
   type LucideIcon,
@@ -94,6 +94,7 @@ const ADMIN: NavItem[] = [
   { href: "/admin/departments", label: "Departments", icon: Building, perm: "admin.departments.manage" },
   { href: "/admin/permissions", label: "Permissions", icon: ShieldCheck, perm: "admin.permissions.manage" },
   { href: "/admin/logs", label: "Activity Log", icon: ScrollText, perm: "admin.logs.view" },
+  { href: "/admin/vps", label: "VPS Monitor", icon: Server, perm: "admin.vps.view" },
   { href: "/admin/import", label: "Import", icon: Upload, perm: "admin.import" },
   { href: "/admin/add-ons", label: "Add-ons", icon: Puzzle, perm: "admin.settings.manage" },
   { href: "/admin/mail", label: "Company Mail", icon: Mail, perm: "mail.manage" },

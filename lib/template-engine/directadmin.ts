@@ -22,6 +22,9 @@
  * surface as an error, not hang a deploy.
  */
 
+import { unzipSync } from "fflate";
+import { clearSiteCache, type SiteCacheResult } from "@/lib/cloudflare/siteCache";
+
 export interface DaResult {
   error: boolean;
   text: string;
@@ -331,13 +334,15 @@ export async function clearDocroot(sub: string): Promise<{ ok: boolean; message?
 /**
  * Upload a site zip into the subdomain docroot, extract it there, then delete
  * the zip. failedStep "delete" means the site is live and only zip cleanup
- * failed (non-fatal for callers).
+ * failed (non-fatal for callers). Once the files are extracted, Cloudflare's
+ * cached copy of the site is cleared (`cache`; best effort, never fails the
+ * upload) — otherwise the new pages kept loading the old CSS/JS for days.
  */
 export async function uploadZipAndExtract(
   sub: string,
   zipBytes: Uint8Array,
   zipName: string
-): Promise<{ ok: boolean; failedStep?: "upload" | "extract" | "delete"; message?: string }> {
+): Promise<{ ok: boolean; failedStep?: "upload" | "extract" | "delete"; message?: string; cache?: SiteCacheResult }> {
   const dir = docrootFor(sub);
   const zipPath = `${dir}/${zipName}`;
 
@@ -363,12 +368,38 @@ export async function uploadZipAndExtract(
     return { ok: false, failedStep: "extract", message: jsonErrorMessage(extract) };
   }
 
+  const cache = await clearStagingCache(sub, zipBytes);
+
   const del = await removePaths([zipPath]);
   if (!del.ok) {
-    return { ok: false, failedStep: "delete", message: del.message };
+    return { ok: false, failedStep: "delete", message: del.message, cache };
   }
 
-  return { ok: true };
+  return { ok: true, cache };
+}
+
+/** The file names inside a zip, without unpacking any of them. */
+function zipEntryNames(zipBytes: Uint8Array): string[] {
+  const names: string[] = [];
+  try {
+    unzipSync(zipBytes, {
+      filter: (f) => {
+        if (!f.name.endsWith("/")) names.push(f.name);
+        return false;
+      },
+    });
+  } catch {
+    // an unreadable zip was already refused by DirectAdmin's extract
+  }
+  return names;
+}
+
+/** Clear Cloudflare's copy of a staging site after its files changed. */
+async function clearStagingCache(sub: string, zipBytes: Uint8Array): Promise<SiteCacheResult> {
+  const host = `${sub}.${process.env.DA_DOMAIN ?? ""}`;
+  const r = await clearSiteCache(host, { paths: zipEntryNames(zipBytes), signal: AbortSignal.timeout(30000) });
+  if (!r.ok) console.warn(`[directadmin] ${host}: ${r.message}`);
+  return r;
 }
 
 // ---------------------------------------------------------------------------

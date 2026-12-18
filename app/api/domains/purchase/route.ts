@@ -3,7 +3,7 @@ import { requireDomains, domainsAuthError } from "@/lib/domains/guard";
 import { cloudflareConfigured } from "@/lib/cloudflare/client";
 import { hostingerConfigured } from "@/lib/hostinger/client";
 import { purchaseDomain } from "@/lib/domains/service";
-import { processDomains } from "@/lib/domains/processor";
+import { INLINE_WAIT_MS, processDomains } from "@/lib/domains/processor";
 import { realPipelineDeps } from "@/lib/domains/deps";
 
 export const runtime = "nodejs";
@@ -48,6 +48,6 @@ export async function POST(req: Request) {
 
   // registration polling, DNS, hosting, SSL and go-live continue in the background
   const admin = auth.admin;
-  after(() => processDomains(realPipelineDeps(admin), { onlyId: r.domain.id, budgetMs: 240_000 }).then(() => undefined));
+  after(() => processDomains(realPipelineDeps(admin), { onlyId: r.domain.id, budgetMs: 240_000, inlineWaitMs: INLINE_WAIT_MS }).then(() => undefined));
   return NextResponse.json({ domain: r.domain });
 }

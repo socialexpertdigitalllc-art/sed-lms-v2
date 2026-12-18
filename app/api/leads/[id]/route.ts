@@ -14,10 +14,11 @@ import { cancelGenerationsForLeads } from "@/lib/template-engine/forceResolve";
 import { recordStatusChange } from "@/lib/leads/statusEvents";
 import { notifyReceiptNeeded } from "@/lib/receipts/notify";
 import { nudgeWaitingDomain } from "@/lib/domains/service";
-import { processDomains } from "@/lib/domains/processor";
+import { INLINE_WAIT_MS, processDomains } from "@/lib/domains/processor";
 import { kickLeadDomainChecks } from "@/lib/domains/leadCheck";
 import { realPipelineDeps } from "@/lib/domains/deps";
 import { noteWebsiteLinkChange, websiteMoveRefusal } from "@/lib/sedcms/links";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 
 /** Fields only an Admin-department member may change (see the PATCH gate). */
 const ADMIN_ONLY_FIELDS = ["agent_id", "closed_by", "rating"] as const;
@@ -93,6 +94,8 @@ export async function PATCH(
     .is("deleted_at", null)
     .single();
   if (!before) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  // On the HitList and this person lacks "View HitList Leads": as if it didn't exist.
+  if (await isLeadHidden(admin, perms, id)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   // Ownership scope (defense-in-depth mirror of the leads read policy):
   // without leads.view_all a user may only touch their own leads. NOTE: the
@@ -270,7 +273,7 @@ export async function PATCH(
     try {
       const waiting = await nudgeWaitingDomain(createAdminClient(), id);
       if (waiting) {
-        after(() => processDomains(realPipelineDeps(createAdminClient()), { onlyId: waiting, budgetMs: 240_000 }).then(() => undefined));
+        after(() => processDomains(realPipelineDeps(createAdminClient()), { onlyId: waiting, budgetMs: 240_000, inlineWaitMs: INLINE_WAIT_MS }).then(() => undefined));
       }
     } catch {}
   }
@@ -305,6 +308,7 @@ export async function DELETE(
     .is("deleted_at", null)
     .single();
   if (!before) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (await isLeadHidden(admin, perms, id)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   // Same team rule as PATCH: a closer may act on their agents' leads. The
   // `leads.delete` permission is still required on top of this.
   const deletingForOwner = await canActForAgent(admin, user.id, before.agent_id as string | null);

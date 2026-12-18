@@ -161,3 +161,16 @@ describe("POST /api/forms/submit", () => {
     expect((await res.json()).message).toBe("Form relay not ready");
   });
 });
+
+describe("POST /api/forms/submit — customer reviews (form_kind=review)", () => {
+  it("stores a review as pending, with form_kind kept out of the payload", async () => {
+    const res = await post({ access_key: "KEY", form_kind: "review", name: "Ann", rating: "5 stars", message: "Great work" });
+    expect(res.status).toBe(200);
+    expect(holder.inserted[0].review_status).toBe("pending");
+    expect(holder.inserted[0].payload).toEqual([{ key: "name", value: "Ann" }, { key: "rating", value: "5 stars" }, { key: "message", value: "Great work" }]);
+  });
+  it("leaves review_status off every other submission", async () => {
+    await post({ access_key: "KEY", name: "Ann", message: "Hi" });
+    expect("review_status" in holder.inserted[0]).toBe(false);
+  });
+});

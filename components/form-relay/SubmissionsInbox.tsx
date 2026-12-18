@@ -11,7 +11,7 @@ import { inputCls } from "@/components/forms/Field";
 import { formatRelative } from "@/lib/leads/format";
 import { previewLine } from "@/lib/forms/email";
 import { DeliveryPill } from "@/components/form-relay/DeliveryPill";
-import { SubmissionDrawer } from "@/components/form-relay/SubmissionDrawer";
+import { SubmissionDrawer, ReviewPill } from "@/components/form-relay/SubmissionDrawer";
 import type { SubmissionListItem } from "@/lib/forms/types";
 import { cn } from "@/lib/utils";
 
@@ -160,7 +160,7 @@ export function SubmissionsInbox({ endpoints, canManage }: { endpoints: Endpoint
                   <td className="px-4 py-2"><div className="text-text">{r.endpoint_name ?? "—"}</div><div className="text-xs font-normal text-text-muted">{r.lead_name ?? ""}</div></td>
                   <td className="px-4 py-2"><div className="text-text">{r.submitter_name ?? "—"}</div><div className="text-xs font-normal text-text-muted">{r.submitter_email ?? ""}</div></td>
                   <td className="max-w-md px-4 py-2"><div className="truncate text-text">{r.subject || "(no subject)"}</div><div className="truncate text-xs font-normal text-text-muted">{previewLine(r.payload, 90)}</div></td>
-                  <td className="px-4 py-2"><DeliveryPill status={r.delivery_status} spam={r.is_spam} /></td>
+                  <td className="px-4 py-2"><div className="flex flex-wrap items-center gap-1.5"><DeliveryPill status={r.delivery_status} spam={r.is_spam} /><ReviewPill status={r.review_status} /></div></td>
                 </tr>
               ))}
             </tbody>

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { docrootFor } from "@/lib/template-engine/directadmin";
 import { getWebsite } from "@/lib/hostinger/client";
+import { vpsSiteFor } from "@/lib/vps/route";
 
 type Admin = SupabaseClient;
 
@@ -104,8 +105,10 @@ export async function adoptDomain(
     .maybeSingle();
   if (existing) return { row: existing as DeploymentRecord };
 
-  const site = await getWebsite(domain);
-  if (!site) return { error: `No hosting website found for ${domain}` };
+  const onVps = await vpsSiteFor(domain);
+  if (onVps === "error") return { error: `${domain} is hosted on the VPS, which could not be reached — try again` };
+  const docroot = onVps ? onVps.site.root : (await getWebsite(domain))?.root_directory;
+  if (!docroot) return { error: `No hosting website found for ${domain}` };
 
   const { data: created, error } = await admin
     .from("studio_deployments")
@@ -113,7 +116,7 @@ export async function adoptDomain(
       lead_id: null,
       run_id: null,
       subdomain: domain,
-      docroot: site.root_directory,
+      docroot,
       url,
       status: "live",
       origin: "manual",

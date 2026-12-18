@@ -8,6 +8,8 @@ import type * as Cf from "@/lib/cloudflare/client";
 import type * as Hg from "@/lib/hostinger/client";
 import type { goLiveOnDomain, findOrTrackStaging, recordSiteOnDomain } from "@/lib/site-studio/deploy/golive";
 import { siteHostFrom } from "@/lib/site-studio/deploy/liveFiles";
+import type { EnsureVpsSiteResult, VpsSite, VpsSslResult } from "@/lib/vps/client";
+import type { PointResult } from "@/lib/vps/dns";
 import { clientSitesIp, HOSTINGER_PARKING_IPS, planDns, planIsEmpty } from "./dns";
 import type { ClientDomainRow, StepKey } from "./types";
 
@@ -59,10 +61,41 @@ export interface PipelineDeps {
   /** Cloudflare registrar sandbox: registrations are simulated, so no step
    *  past registration may touch real DNS / hosting for a fake domain. */
   sandbox?: boolean;
+  /** The CloudPanel VPS — absent when it isn't configured: every step is then Hostinger's, as before. */
+  vps?: VpsDeps;
+}
+
+export interface VpsDeps {
+  /** The VPS site for a domain: null = not there, "error" = the VPS couldn't be asked. */
+  find: (domain: string) => Promise<VpsSite | null | "error">;
+  /** New live sites go to the VPS (LIVE_HOSTING_TARGET). */
+  isTarget: () => boolean;
+  /** Does Hostinger already host the domain? null = couldn't tell. */
+  onHostinger: (domain: string) => Promise<boolean | null>;
+  ensureSite: (domain: string) => Promise<EnsureVpsSiteResult>;
+  /** Issue Let's Encrypt; `waitS`: watch that long for DNS that was only just pointed. */
+  ensureSsl: (domain: string, waitS?: number) => Promise<VpsSslResult | null>;
+  /** Apex A at the VPS + www CNAME, on Cloudflare or Hostinger DNS. */
+  pointDns: (domain: string) => Promise<PointResult>;
+  ip: () => string;
+  /** The homepage's HTTP status as the VPS itself serves it (null = no answer). Absent = not checked. */
+  homepage?: (domain: string) => Promise<number | null>;
+}
+
+/** Is the domain's site on the VPS? "error" when the VPS couldn't be asked. */
+async function onVps(row: ClientDomainRow, deps: PipelineDeps): Promise<VpsSite | null | "error"> {
+  return deps.vps ? deps.vps.find(row.domain) : null;
 }
 
 const SEC = 1000;
 const MIN = 60 * SEC;
+
+/** How long the VPS watches for freshly pointed DNS within one SSL call. */
+export const SSL_DNS_WAIT_S = 45;
+/** HTTPS never holds a site back longer than this after its DNS was pointed:
+ *  the site goes up and the VPS adds the certificate itself (it retries every
+ *  2 minutes), so a call with the client never waits on Let's Encrypt. */
+export const SSL_GRACE_MS = 3 * MIN;
 
 const done = (detail: string, patch?: Partial<ClientDomainRow>): StepOutcome => ({ kind: "done", detail, patch });
 const wait = (detail: string, retryInMs: number, patch?: Partial<ClientDomainRow>): StepOutcome => ({
@@ -185,7 +218,28 @@ async function zoneStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepO
 }
 
 async function hostingStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepOutcome> {
-  const { hostinger } = deps;
+  const { hostinger, vps } = deps;
+  if (vps) {
+    const site = await vps.find(row.domain);
+    if (site === "error") return wait("Could not reach the VPS", 30 * SEC);
+    if (site) {
+      if (site.type !== "static") return fail(`${row.domain} already hosts a ${site.application ?? site.type} site on the VPS — it would be erased`);
+      return done("Hosting ready on the VPS");
+    }
+    if (vps.isTarget()) {
+      // a domain Hostinger already hosts stays there; a new one goes to the VPS.
+      // One just bought on Cloudflare can't be on Hostinger: don't wait on its API.
+      const justBought = row.origin === "purchased" && row.registrar === "cloudflare";
+      const there = justBought ? false : await vps.onHostinger(row.domain);
+      if (there === null) return wait("Could not reach Hostinger", 30 * SEC);
+      if (!there) {
+        const made = await vps.ensureSite(row.domain);
+        return made.ok
+          ? done(made.created ? "Hosting created on the VPS" : "Hosting ready on the VPS")
+          : wait(`Could not set up hosting on the VPS: ${made.message}`, MIN);
+      }
+    }
+  }
   const existing = await hostinger.getWebsite(row.domain);
   if (existing && !hostinger.isStaticWebsite(existing)) {
     return fail(`${row.domain} already hosts a ${hostinger.websiteTypeLabel(existing.website_type)} site on Hostinger — it would be erased`);
@@ -219,7 +273,25 @@ async function hostingStep(row: ClientDomainRow, deps: PipelineDeps): Promise<St
     : fail(`Could not set up hosting: ${ensured.message}`);
 }
 
+/** DNS for a site on the VPS, whatever the registrar: the VPS must host the
+ *  domain before any record points at it. null = the site isn't on the VPS. */
+async function vpsDnsStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepOutcome | null> {
+  const site = await onVps(row, deps);
+  if (site === "error") return wait("Could not reach the VPS", 30 * SEC);
+  if (!site || !deps.vps) return null;
+  const ip = deps.vps.ip();
+  const pointed = await deps.vps.pointDns(row.domain);
+  if (!pointed.ok) return pointed.manual ? fail(pointed.message) : wait(`Could not point the DNS at the VPS: ${pointed.message}`, MIN);
+  return done(
+    pointed.changes === 0
+      ? `DNS already points at the VPS (${ip})`
+      : `DNS pointed at the VPS (${ip}) — ${pointed.changes} record change${pointed.changes === 1 ? "" : "s"}`,
+  );
+}
+
 async function cfDnsStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepOutcome> {
+  const onTheVps = await vpsDnsStep(row, deps);
+  if (onTheVps) return onTheVps;
   if (!row.cf_zone_id) return fail("No Cloudflare zone recorded for this domain");
   const ip = clientSitesIp();
   // Never point a domain at a server that doesn't host it yet.
@@ -250,6 +322,9 @@ async function cfDnsStep(row: ClientDomainRow, deps: PipelineDeps): Promise<Step
 }
 
 async function hostingerDnsStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepOutcome> {
+  // On the VPS, Hostinger's DNS is pointed at it like any other zone.
+  const onTheVps = await vpsDnsStep(row, deps);
+  if (onTheVps) return onTheVps;
   // A Hostinger-registered domain uses Hostinger's nameservers, which point it
   // at the website once the website exists. Until then — and for as long as
   // resolvers remember — it answers with Hostinger's parking page, which is
@@ -267,6 +342,27 @@ async function hostingerDnsStep(row: ClientDomainRow, deps: PipelineDeps): Promi
 }
 
 async function sslStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepOutcome> {
+  const site = await onVps(row, deps);
+  if (site === "error") return wait("Could not reach the VPS", 30 * SEC);
+  if (site && deps.vps) {
+    const r = await deps.vps.ensureSsl(row.domain, SSL_DNS_WAIT_S);
+    if (r?.status === "active") return done("Certificate active (Let's Encrypt on the VPS)");
+    const why =
+      r === null
+        ? "the VPS could not be asked"
+        : r.status === "waiting_for_dns"
+          ? "the DNS hasn't reached the VPS yet"
+          : `Let's Encrypt refused it${r.message ? `: ${r.message.slice(-160)}` : ""}`;
+    // the site doesn't wait for HTTPS past the grace period: the VPS keeps issuing
+    const pointedAt = Date.parse(row.steps?.dns?.at ?? "");
+    if (Number.isFinite(pointedAt) && Date.now() - pointedAt >= SSL_GRACE_MS) {
+      return done(`HTTPS isn't issued yet (${why}) — the site goes live now and the VPS adds the certificate by itself (it retries every 2 minutes)`);
+    }
+    if (r === null) return wait("Could not reach the VPS", 15 * SEC);
+    if (r.status === "waiting_for_dns") return wait("Waiting for the DNS to reach the VPS — the certificate is issued then", 10 * SEC);
+    // refused: the VPS spaces retries out (Let's Encrypt limits failures per hour)
+    return wait(`Let's Encrypt could not issue the certificate yet${r.message ? `: ${r.message.slice(-160)}` : ""}`, Math.min(Math.max((r.retryInS ?? 120) * SEC, 15 * SEC), 10 * MIN));
+  }
   let username = row.hosting_username;
   if (!username) {
     const w = await deps.hostinger.getWebsite(row.domain);
@@ -287,6 +383,8 @@ async function siteStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepO
   const { data: lead } = await deps.admin.from("leads").select("website_link").eq("id", row.lead_id).maybeSingle();
   const current = siteHostFrom((lead as { website_link?: string | null } | null)?.website_link ?? "");
   if (current && current.replace(/^www\./, "") === row.domain) {
+    const notYet = await vpsHomepageNotLoading(row, deps);
+    if (notYet) return notYet;
     return { kind: "live", detail: "The lead's website is live on this domain" };
   }
   const actorId = row.purchased_by ?? row.created_by;
@@ -294,7 +392,7 @@ async function siteStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepO
   // A site already on the domain is the lead's site — uploaded by hand while
   // the client waited, or an earlier transfer. Record it; never overwrite it.
   const onDomain = await deps.siteOnDomain(row.domain);
-  if (onDomain === null) return wait("Could not read the domain's files on Hostinger", MIN);
+  if (onDomain === null) return wait("Could not read the domain's files on the hosting", MIN);
   if (onDomain) {
     await deps.recordLive({ admin: deps.admin, leadId: row.lead_id, domain: row.domain, actorId, how: "found_on_domain" });
     return {
@@ -319,11 +417,30 @@ async function siteStep(row: ClientDomainRow, deps: PipelineDeps): Promise<StepO
     leadId: row.lead_id,
   });
   if (r.ok) {
+    if (r.hosting === "vps") {
+      const notYet = await vpsHomepageNotLoading(row, deps);
+      if (notYet) return notYet;
+    }
     return {
       kind: "live",
-      detail: r.settled ? `Live at ${r.url}` : `Live at ${r.url} (Hostinger is still unpacking the files)`,
+      detail: r.settled ? `Live at ${r.url}${r.hosting === "vps" ? " (on the VPS)" : ""}` : `Live at ${r.url} (Hostinger is still unpacking the files)`,
     };
   }
   if (r.pending) return wait(r.error, 30 * SEC);
   return fail(`Could not put the site live: ${r.error}`);
+}
+
+/** A site on the VPS is live only once its homepage loads there — files in the
+ *  wrong folder answer 403. A wait while it doesn't (the step gives up loudly
+ *  after MAX_POLLS.site); null when it loads or isn't a VPS site. */
+async function vpsHomepageNotLoading(row: ClientDomainRow, deps: PipelineDeps): Promise<StepOutcome | null> {
+  if (!deps.vps?.homepage) return null;
+  const site = await deps.vps.find(row.domain);
+  if (!site || site === "error") return null;
+  const status = await deps.vps.homepage(row.domain);
+  if (status !== null && status >= 200 && status < 400) return null;
+  return wait(
+    `The site's files are on the VPS but its homepage ${status === null ? "doesn't answer" : `answers HTTP ${status}`} yet — checking again`,
+    10 * SEC,
+  );
 }

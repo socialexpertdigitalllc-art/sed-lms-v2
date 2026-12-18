@@ -10,6 +10,7 @@ import { imgchestAdapter } from "@/lib/photo-capture/hosts/imgchest";
 import { postimagesAdapter } from "@/lib/photo-capture/hosts/postimages";
 import type { HostProvider, UploadAdapter } from "@/lib/photo-capture/hosts/types";
 import { isGooglePhotoSourceUrl } from "@/lib/photo-capture/googleLink";
+import { isLeadHidden } from "@/lib/hitlist/visibility";
 import {
   claimCandidate,
   getCapture,
@@ -91,6 +92,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .is("deleted_at", null)
     .single();
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (await isLeadHidden(admin, perms, id)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   // Ownership scope (defense-in-depth mirror of the leads read policy): this
   // route uses the service-role admin client, which bypasses RLS entirely, so

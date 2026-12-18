@@ -89,7 +89,7 @@ async function computeCounts(userId: string): Promise<Record<string, number>> {
     tasks.push(
       run("tickets", async () => {
         const scope = await allowedTicketScope(admin, userId, perms);
-        if (scope.all) {
+        if (scope.all && !scope.hidden?.size) {
           const { count, error } = await admin
             .from("lead_tickets")
             .select("*", { count: "exact", head: true })
@@ -141,6 +141,10 @@ async function computeCounts(userId: string): Promise<Record<string, number>> {
       run("forms", async () => {
         const scope = await allowedFormScope(admin, userId, perms);
         let q = admin.from("form_submissions").select("*", { count: "exact", head: true }).is("read_at", null).eq("is_spam", false);
+        if (scope.all && scope.hidden?.size) {
+          // Everything except the HitList leads this person can't see.
+          q = q.or(`lead_id.is.null,lead_id.not.in.(${[...scope.hidden].join(",")})`);
+        }
         if (!scope.all) {
           const ids = [...scope.leadIds];
           if (scope.manage) {

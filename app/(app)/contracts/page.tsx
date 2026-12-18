@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { ContractsList } from "@/components/contracts/ContractsList";
 import type { ContractListItem, ContractRow } from "@/lib/contracts/types";
+import { hiddenLeadIds } from "@/lib/hitlist/visibility";
 
 export default async function ContractsPage() {
   const supabase = await createClient();
@@ -17,12 +18,13 @@ export default async function ContractsPage() {
   if (!perms.has("contracts.view") && !perms.has("contracts.send")) redirect("/dashboard");
 
   const admin = createAdminClient();
-  const { data: rows } = await admin
-    .from("contracts")
-    .select("*, leads(business_name)")
-    .order("created_at", { ascending: false });
+  const [{ data: rows }, hidden] = await Promise.all([
+    admin.from("contracts").select("*, leads(business_name)").order("created_at", { ascending: false }),
+    // Contracts on HitList leads this person can't see ("View HitList Leads").
+    hiddenLeadIds(admin, perms),
+  ]);
 
-  const contracts: ContractListItem[] = (rows ?? []).map((r: ContractRow & { leads?: { business_name: string } | null }) => ({
+  const contracts: ContractListItem[] = (rows ?? []).filter((r: ContractRow) => !(r.lead_id && hidden.has(r.lead_id))).map((r: ContractRow & { leads?: { business_name: string } | null }) => ({
     ...r,
     lead_business_name: r.leads?.business_name ?? r.business_name,
   }));

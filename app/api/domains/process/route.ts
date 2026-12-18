@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cloudflareConfigured } from "@/lib/cloudflare/client";
 import { hostingerConfigured } from "@/lib/hostinger/client";
-import { processDomains } from "@/lib/domains/processor";
+import { INLINE_WAIT_MS, processDomains } from "@/lib/domains/processor";
 import { realPipelineDeps } from "@/lib/domains/deps";
 
 export const runtime = "nodejs";
@@ -20,6 +20,6 @@ export async function POST(req: Request) {
   if (req.headers.get("x-wge-secret") !== expected) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!cloudflareConfigured() || !hostingerConfigured()) return NextResponse.json({ processed: [], skipped: "not configured" });
 
-  const processed = await processDomains(realPipelineDeps(createAdminClient()), { budgetMs: 240_000 });
+  const processed = await processDomains(realPipelineDeps(createAdminClient()), { budgetMs: 240_000, inlineWaitMs: INLINE_WAIT_MS });
   return NextResponse.json({ processed });
 }

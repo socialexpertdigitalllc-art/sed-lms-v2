@@ -31,7 +31,7 @@ const RECORD_COMMENT = "SED LMS: points the client site at Hostinger";
  *  - www: a CNAME to the apex (unproxied); A/AAAA at www are removed, since a
  *    CNAME cannot coexist with them.
  */
-export function planDns(domain: string, ip: string, records: DnsRecord[]): DnsPlan {
+export function planDns(domain: string, ip: string, records: DnsRecord[], comment: string = RECORD_COMMENT): DnsPlan {
   const apex = domain.toLowerCase();
   const www = `www.${apex}`;
   const plan: DnsPlan = { create: [], update: [], remove: [] };
@@ -41,7 +41,7 @@ export function planDns(domain: string, ip: string, records: DnsRecord[]): DnsPl
   const apexRecs = at(apex).filter((r) => ["A", "AAAA", "CNAME"].includes(r.type));
   const keep = apexRecs.find((r) => r.type === "A" && r.content === ip);
   const reusable = keep ?? apexRecs.find((r) => r.type === "A");
-  const wantApex: DnsRecordInput = { type: "A", name: apex, content: ip, proxied: false, comment: RECORD_COMMENT };
+  const wantApex: DnsRecordInput = { type: "A", name: apex, content: ip, proxied: false, comment };
   if (!reusable) plan.create.push(wantApex);
   else if (reusable.content !== ip || reusable.proxied) {
     plan.update.push({ id: reusable.id, rec: wantApex, from: `${reusable.type} ${reusable.content}${reusable.proxied ? " (proxied)" : ""}` });
@@ -53,7 +53,7 @@ export function planDns(domain: string, ip: string, records: DnsRecord[]): DnsPl
   // www
   const wwwRecs = at(www).filter((r) => ["A", "AAAA", "CNAME"].includes(r.type));
   const cname = wwwRecs.find((r) => r.type === "CNAME");
-  const wantWww: DnsRecordInput = { type: "CNAME", name: www, content: apex, proxied: false, comment: RECORD_COMMENT };
+  const wantWww: DnsRecordInput = { type: "CNAME", name: www, content: apex, proxied: false, comment };
   if (!cname) plan.create.push(wantWww);
   else if (cname.content.toLowerCase().replace(/\.$/, "") !== apex || cname.proxied) {
     plan.update.push({ id: cname.id, rec: wantWww, from: `CNAME ${cname.content}${cname.proxied ? " (proxied)" : ""}` });
@@ -68,19 +68,39 @@ export function planIsEmpty(p: DnsPlan): boolean {
   return p.create.length === 0 && p.update.length === 0 && p.remove.length === 0;
 }
 
-/** Public A records via Cloudflare's DNS-over-HTTPS resolver; null = no answer. */
-export async function lookupA(name: string): Promise<string[] | null> {
+/** DNS record types the lookups below ask for, by their number in an answer. */
+const RR = { A: 1, NS: 2, AAAA: 28 } as const;
+
+/** Public records of one type via Cloudflare's DNS-over-HTTPS resolver (a
+ *  CNAME is followed: only the answers of the asked type are kept); null = no answer. */
+async function lookupRecords(name: string, type: keyof typeof RR): Promise<string[] | null> {
   try {
-    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=A`, {
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`, {
       headers: { accept: "application/dns-json" },
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return null;
     const j = (await res.json()) as { Answer?: { type: number; data: string }[] };
-    return (j.Answer ?? []).filter((a) => a.type === 1).map((a) => a.data);
+    return (j.Answer ?? []).filter((a) => a.type === RR[type]).map((a) => a.data);
   } catch {
     return null;
   }
+}
+
+/** Public A records via Cloudflare's DNS-over-HTTPS resolver; null = no answer. */
+export async function lookupA(name: string): Promise<string[] | null> {
+  return lookupRecords(name, "A");
+}
+
+/** Public AAAA (IPv6) records; null = no answer. */
+export async function lookupAAAA(name: string): Promise<string[] | null> {
+  return lookupRecords(name, "AAAA");
+}
+
+/** The domain's nameservers, lowercase without the trailing dot; null = no answer. */
+export async function lookupNS(name: string): Promise<string[] | null> {
+  const ns = await lookupRecords(name, "NS");
+  return ns ? ns.map((n) => n.toLowerCase().replace(/\.$/, "")) : null;
 }
 
 /** Hostinger's "domain parked" page (verified 2026-10-02 on two parked

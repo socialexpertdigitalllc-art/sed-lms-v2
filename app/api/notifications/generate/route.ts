@@ -3,6 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ttlGateOpen } from "@/lib/cache/ttl";
 import { reminderAllowed, shouldRemind } from "@/lib/notifications/logic";
 import { getRule } from "@/lib/notifications/rules";
+import { allHitlistLeadIds, seesHitlistLeads } from "@/lib/hitlist/visibility";
+import { getUserPermissions } from "@/lib/permissions/resolver";
 
 type ReminderSetting = { enabled: boolean; statuses?: string[] | null };
 
@@ -73,6 +75,13 @@ export async function POST(req: Request) {
 
     const agentIds = Array.from(new Set(leads.map((l) => l.agent_id as string)));
     const settings = await loadReminderSettings(admin, agentIds);
+    // No reminder about a HitList lead to an agent who can't see it any more
+    // ("View HitList Leads").
+    const onHitlist = await allHitlistLeadIds(admin).catch(() => new Set<string>());
+    const seesHitlist = new Map<string, boolean>();
+    for (const id of new Set(leads.filter((l) => onHitlist.has(l.id)).map((l) => l.agent_id as string))) {
+      seesHitlist.set(id, seesHitlistLeads(await getUserPermissions(id)));
+    }
 
     const now = new Date();
     const rows: {
@@ -90,6 +99,7 @@ export async function POST(req: Request) {
     for (const lead of leads) {
       if (!shouldRemind(lead.follow_up_time, rule.delay_minutes, now)) continue;
       if (!reminderAllowed(lead.status, settings.get(lead.agent_id))) continue;
+      if (onHitlist.has(lead.id) && !seesHitlist.get(lead.agent_id)) continue;
       rows.push({
         user_id: lead.agent_id,
         event_key: "followup_reminder",

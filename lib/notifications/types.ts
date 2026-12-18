@@ -5,7 +5,8 @@ export type ContextualRole =
   | "ticket_creator"
   | "feedback_submitter"
   | "mailbox_owner"
-  | "contract_creator";
+  | "contract_creator"
+  | "hitlist_closer";
 export type NotifyBell = "website" | "general";
 
 export interface NotificationRule {
@@ -24,6 +25,8 @@ export interface NotifyContext {
   feedback?: { user_id: string | null } | null;
   mailbox?: { user_id: string | null } | null;
   contract?: { created_by: string | null } | null;
+  /** The closer a HitList lead was assigned to (lib/hitlist/closers.ts). */
+  hitlistCloser?: { user_id: string | null } | null;
   actorId?: string | null;
 }
 

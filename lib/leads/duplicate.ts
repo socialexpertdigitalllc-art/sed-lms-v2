@@ -9,12 +9,17 @@ export type DupRow = {
   email?: string | null;
   owner?: string | null;
   ownerName?: string | null;
+  /** On the HitList and the person checking can't see it ("View HitList
+   *  Leads"): still a duplicate, but nothing about it is told. */
+  hidden?: boolean;
 };
 export type DupInput = { business_name?: string; phone?: string; email?: string };
 export type Collision = {
   field: "business_name" | "phone" | "email";
   ownerDisplayName: string | null;
   isOwn: boolean;
+  /** Matches a lead the person can't see: say only that it already exists. */
+  hidden?: boolean;
 };
 
 export function findCollisions(input: DupInput, rows: DupRow[], currentUserId: string): Collision[] {
@@ -32,7 +37,11 @@ export function findCollisions(input: DupInput, rows: DupRow[], currentUserId: s
     for (const [field, hit] of checks) {
       if (hit && !seen.has(field)) {
         seen.add(field);
-        out.push({ field, ownerDisplayName: r.ownerName ?? null, isOwn: r.owner === currentUserId });
+        out.push(
+          r.hidden
+            ? { field, ownerDisplayName: null, isOwn: false, hidden: true }
+            : { field, ownerDisplayName: r.ownerName ?? null, isOwn: r.owner === currentUserId },
+        );
       }
     }
   }

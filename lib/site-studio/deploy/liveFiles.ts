@@ -14,6 +14,9 @@ import {
   websiteTypeLabel,
 } from "@/lib/hostinger/client";
 import { unzipToMap, zipFromMap } from "@/lib/template-engine/zip";
+import { clearSiteCache, type SiteCacheResult } from "@/lib/cloudflare/siteCache";
+import { deployZipToVps, downloadVpsZip, isStaticVpsSite, vpsSiteTypeLabel } from "@/lib/vps/client";
+import { vpsSiteFor } from "@/lib/vps/route";
 import { isProtectedDomain } from "./protected";
 
 /**
@@ -21,8 +24,10 @@ import { isProtectedDomain } from "./protected";
  * right now, not the generator artifact. Two sources, mirroring how uploads
  * land (see deployments/[id]/upload):
  *   - staging subdomains ({sub}.DA_DOMAIN): DirectAdmin's download-archive API;
- *   - custom domains: the Hostinger API both ways — reads through the file
- *     server (downloadWebsiteZip), writes as an archive deploy
+ *   - custom domains on the VPS (lib/vps/route.ts decides): the VPS agent's
+ *     archive endpoints both ways;
+ *   - every other custom domain: the Hostinger API both ways — reads through
+ *     the file server (downloadWebsiteZip), writes as an archive deploy
  *     (deployZipToWebsite). Never the local disk: the client sites live on a
  *     different hosting account than the LMS since the plan migration.
  * Only plain static websites are read or written: a WordPress/Node site is not
@@ -83,7 +88,7 @@ export function prepareSiteZip(
 }
 
 export type LiveSiteZip =
-  | { ok: true; zip: Uint8Array; host: string; source: "staging" | "custom" }
+  | { ok: true; zip: Uint8Array; host: string; source: "staging" | "custom"; /** set when the VPS serves it */ hosting?: "vps" }
   | { ok: false; status: 403 | 409 | 422 | 502; error: string };
 
 export type LiveSiteOverride =
@@ -96,8 +101,26 @@ export type LiveSiteOverride =
       /** False when Hostinger accepted the deploy but had not finished
        *  unpacking it when we stopped waiting (it normally completes). */
       settled: boolean;
+      /** set when the VPS serves it */
+      hosting?: "vps";
+      /** Cloudflare's cached copy, cleared after the write (best effort) */
+      cache?: SiteCacheResult;
     }
   | { ok: false; status: 403 | 409 | 422 | 502; error: string };
+
+const vpsUnreachable = (host: string) => ({
+  ok: false as const,
+  status: 502 as const,
+  error: `${host} is hosted on the VPS, which could not be reached — try again shortly.`,
+});
+
+const vpsNonStatic = (domain: string, site: { type: string; application?: string | null }, verb: string) => ({
+  ok: false as const,
+  status: 422 as const,
+  error:
+    `${domain} is a ${vpsSiteTypeLabel(site)} site, not a folder of website files — ` +
+    `it can't be ${verb} from the dashboard (manage it in CloudPanel).`,
+});
 
 /** Why a custom-domain site's files can't be handled here, or null if they can. */
 function nonStaticRefusal(site: { domain: string; website_type?: string | null }, verb: string): string | null {
@@ -134,7 +157,7 @@ export async function overrideLiveSite(rawSite: string, zip: Uint8Array, files: 
         error: `Upload failed at ${uploaded.failedStep}: ${uploaded.message ?? "failed"}`,
       };
     }
-    return { ok: true, host, source: "staging", files, sub, settled: true };
+    return { ok: true, host, source: "staging", files, sub, settled: true, cache: uploaded.cache };
   }
 
   if (isProtectedDomain(host)) {
@@ -144,6 +167,17 @@ export async function overrideLiveSite(rawSite: string, zip: Uint8Array, files: 
       error: `${host} is a protected company domain — its files cannot be overridden from the dashboard.`,
     };
   }
+
+  const onVps = await vpsSiteFor(host);
+  if (onVps === "error") return vpsUnreachable(host);
+  if (onVps) {
+    if (!isStaticVpsSite(onVps.site)) return vpsNonStatic(onVps.domain, onVps.site, "overwritten");
+    const deployed = await deployZipToVps(onVps.domain, zip);
+    if (!deployed.ok) return { ok: false, status: 502, error: `Could not write the site to ${onVps.domain}: ${deployed.message}` };
+    const cache = await clearSiteCache(onVps.domain, { signal: AbortSignal.timeout(30000) });
+    return { ok: true, host: onVps.domain, source: "custom", files, sub: null, settled: true, hosting: "vps", cache };
+  }
+
   if (!hostingerConfigured()) return { ok: false, status: 422, error: "Hostinger is not configured." };
 
   for (const candidate of hostCandidates(host)) {
@@ -161,7 +195,8 @@ export async function overrideLiveSite(rawSite: string, zip: Uint8Array, files: 
         error: `Could not write the site to ${candidate}: ${deployed.message ?? "deploy failed"}`,
       };
     }
-    return { ok: true, host: candidate, source: "custom", files, sub: null, settled: deployed.settled };
+    const cache = await clearSiteCache(candidate, { signal: AbortSignal.timeout(30000) });
+    return { ok: true, host: candidate, source: "custom", files, sub: null, settled: deployed.settled, cache };
   }
   return {
     ok: false,
@@ -192,6 +227,16 @@ export async function fetchLiveSiteZip(rawSite: string): Promise<LiveSiteZip> {
       error: `${host} is a protected company domain — its files cannot be downloaded from the dashboard.`,
     };
   }
+
+  const onVps = await vpsSiteFor(host);
+  if (onVps === "error") return vpsUnreachable(host);
+  if (onVps) {
+    if (!isStaticVpsSite(onVps.site)) return vpsNonStatic(onVps.domain, onVps.site, "downloaded or edited");
+    const downloaded = await downloadVpsZip(onVps.domain);
+    if (!downloaded.ok) return { ok: false, status: 502, error: `Could not read the files of ${onVps.domain}: ${downloaded.message}` };
+    return { ok: true, zip: downloaded.zip, host: onVps.domain, source: "custom", hosting: "vps" };
+  }
+
   if (!hostingerConfigured()) return { ok: false, status: 422, error: "Hostinger is not configured." };
 
   for (const candidate of hostCandidates(host)) {

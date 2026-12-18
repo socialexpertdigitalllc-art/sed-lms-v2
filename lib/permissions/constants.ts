@@ -49,6 +49,9 @@ export const PERMISSIONS = [
   { key: "feedback.submit", name: "Submit Feedback", category: "feedback" },
   { key: "feedback.manage", name: "Manage Feedback", category: "feedback", is_sensitive: true },
   { key: "admin.notifications.manage", name: "Manage Notification Rules", category: "admin", is_sensitive: true },
+  { key: "admin.vps.view", name: "View VPS Monitor", category: "admin", is_sensitive: true },
+  { key: "admin.vps.manage", name: "VPS Monitor: Restart Services, SSL & Unban IPs", category: "admin", is_sensitive: true },
+  { key: "admin.vps.power", name: "VPS Monitor: Reboot Server & Install Updates", category: "admin", is_sensitive: true },
   { key: "dashboard.kpi.total_leads", name: "KPI: Total Leads", category: "dashboard" },
   { key: "dashboard.kpi.quoted_revenue", name: "KPI: Quoted Revenue", category: "dashboard" },
   { key: "dashboard.kpi.ready", name: "KPI: Ready Count", category: "dashboard" },
@@ -99,6 +102,7 @@ export const PERMISSIONS = [
   { key: "assistant.act", name: "Use SED AI Action Mode", category: "assistant", is_sensitive: true },
   { key: "assistant.actions.manage", name: "Manage SED AI Actions", category: "assistant", is_sensitive: true },
   { key: "hitlist.view", name: "View HitList", category: "hitlist" },
+  { key: "hitlist.view_leads", name: "View HitList Leads", category: "hitlist" },
   { key: "hitlist.manage", name: "Add / Remove HitList Leads", category: "hitlist", is_sensitive: true },
 ] as const;
 

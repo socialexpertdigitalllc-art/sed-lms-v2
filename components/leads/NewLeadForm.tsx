@@ -148,6 +148,16 @@ function NewLeadFormBody({
     email: f.no_email ? "" : f.business_email,
   });
   const dupBy = (field: string) => collisions.find((c) => c.field === field);
+  /** What to say under a field that matches an existing lead. A HitList lead
+   *  this person can't see is only said to exist — no owner, nothing else. */
+  const dupMessage = (field: string, what: string): string | null => {
+    const c = dupBy(field);
+    if (!c) return null;
+    if (c.hidden) return `This ${what} is already in the system.`;
+    return c.isOwn
+      ? `You already have a lead with this ${what}.`
+      : `This ${what} belongs to a lead owned by ${c.ownerDisplayName ?? "another agent"}.`;
+  };
   const hasDup = collisions.length > 0;
   const [overrideDup, setOverrideDup] = useState(false);
 
@@ -638,9 +648,7 @@ function NewLeadFormBody({
                 {dupBy("business_name") && (
                   <p className="mt-1 text-[11px] text-dropped-fg">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 inline" />{" "}
-                    {dupBy("business_name")!.isOwn
-                      ? "You already have a lead with this business name."
-                      : `This business name belongs to a lead owned by ${dupBy("business_name")!.ownerDisplayName ?? "another agent"}.`}
+                    {dupMessage("business_name", "business name")}
                   </p>
                 )}
               </F>
@@ -652,9 +660,7 @@ function NewLeadFormBody({
                 {dupBy("phone") && (
                   <p className="mt-1 text-[11px] text-dropped-fg">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 inline" />{" "}
-                    {dupBy("phone")!.isOwn
-                      ? "You already have a lead with this phone number."
-                      : `This phone number belongs to a lead owned by ${dupBy("phone")!.ownerDisplayName ?? "another agent"}.`}
+                    {dupMessage("phone", "phone number")}
                   </p>
                 )}
               </F>
@@ -689,9 +695,7 @@ function NewLeadFormBody({
                 {dupBy("email") && (
                   <p className="mt-1 text-[11px] text-dropped-fg">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 inline" />{" "}
-                    {dupBy("email")!.isOwn
-                      ? "You already have a lead with this email."
-                      : `This email belongs to a lead owned by ${dupBy("email")!.ownerDisplayName ?? "another agent"}.`}
+                    {dupMessage("email", "email")}
                   </p>
                 )}
               </F>

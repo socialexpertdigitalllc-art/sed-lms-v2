@@ -1,12 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { X, RotateCw, ShieldOff, ShieldCheck, Trash2 } from "lucide-react";
+import { X, RotateCw, ShieldOff, ShieldCheck, Trash2, Star, Globe, EyeOff } from "lucide-react";
 import { btnSecondarySm, btnGhostSm, iconBtn } from "@/components/common/buttons";
 import { useToast } from "@/components/common/Toast";
 import { formatDateTime } from "@/lib/leads/format";
 import { DeliveryPill } from "@/components/form-relay/DeliveryPill";
+import { publicName, reviewFields } from "@/lib/forms/reviewFields";
 import type { SubmissionListItem } from "@/lib/forms/types";
+
+export function ReviewPill({ status }: { status: SubmissionListItem["review_status"] }) {
+  if (!status) return null;
+  const look = status === "published" ? "bg-ready-bg text-ready-fg" : status === "declined" ? "bg-surface-2 text-text-muted" : "bg-amber-100 text-amber-800";
+  const words = status === "published" ? "Live on site" : status === "declined" ? "Not published" : "Waiting for approval";
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${look}`}>{words}</span>;
+}
 
 export function SubmissionDrawer({
   submission,
@@ -23,6 +31,9 @@ export function SubmissionDrawer({
   const { toast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const s = submission;
+  const review = s.review_status ? reviewFields(s.payload) : null;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
 
   async function act(label: string, fn: () => Promise<Response>): Promise<boolean> {
     setBusy(label);
@@ -58,6 +69,46 @@ export function SubmissionDrawer({
           <DeliveryPill status={s.delivery_status} spam={s.is_spam} />
           {s.is_spam && s.spam_reason ? <span className="text-xs text-text-muted">reason: {s.spam_reason}</span> : null}
         </div>
+
+        {review ? (
+          <section className="mt-4 rounded-lg border border-border bg-surface-2 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-sm font-semibold text-text"><Star className="h-4 w-4" /> Customer review</span>
+              <ReviewPill status={s.review_status} />
+              {review.rating ? <span className="text-xs text-text-muted">{review.rating} of 5 stars</span> : null}
+            </div>
+            <p className="mt-1 text-xs text-text-muted">
+              Shows on the client&apos;s site as <b className="text-text">{publicName(s.submitter_name)}</b> once published.
+              {s.review_decided_at ? ` Decided ${formatDateTime(s.review_decided_at)} ${s.review_decided_via === "email" ? "from the email" : "in the LMS"}.` : " The client can publish it from the email, or you can here."}
+            </p>
+            {editing ? (
+              <div className="mt-3">
+                <textarea className="w-full rounded-md border border-border bg-surface p-2 text-sm text-text" rows={5} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <p className="mt-1 text-xs text-text-muted">Fix typos only. Changing what the customer said is not allowed (FTC).</p>
+                <div className="mt-2 flex gap-2">
+                  <button type="button" className={btnSecondarySm} disabled={busy !== null} onClick={async () => { if (await act("Save wording", () => patch({ reviewText: draft }))) setEditing(false); }}>Save wording</button>
+                  <button type="button" className={btnGhostSm} onClick={() => setEditing(false)}>Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <blockquote className="mt-3 whitespace-pre-wrap border-l-2 border-border pl-3 text-sm text-text">{s.review_text?.trim() || review.text || "(no text)"}</blockquote>
+            )}
+            {s.review_text ? <p className="mt-1 text-xs text-text-muted">Wording fixed by staff. The original stays in the fields below.</p> : null}
+            {canManage && !editing ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {s.review_status !== "published" && !s.is_spam ? (
+                  <button type="button" className={btnSecondarySm} disabled={busy !== null} onClick={() => act("Publish", () => patch({ review: "publish" }))}><Globe className="h-3.5 w-3.5" /> Publish on site</button>
+                ) : null}
+                {s.review_status === "published" ? (
+                  <button type="button" className={btnSecondarySm} disabled={busy !== null} onClick={() => act("Take down", () => patch({ review: "decline" }))}><EyeOff className="h-3.5 w-3.5" /> Take down</button>
+                ) : s.review_status === "pending" ? (
+                  <button type="button" className={btnGhostSm} disabled={busy !== null} onClick={() => act("Decline", () => patch({ review: "decline" }))}><EyeOff className="h-3.5 w-3.5" /> Don&apos;t publish</button>
+                ) : null}
+                <button type="button" className={btnGhostSm} disabled={busy !== null} onClick={() => { setDraft(s.review_text?.trim() || review.text); setEditing(true); }}>Fix typo</button>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
 
         <table className="mt-4 w-full text-sm">
           <tbody>

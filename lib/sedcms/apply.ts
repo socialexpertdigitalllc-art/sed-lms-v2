@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudflareConfigured, purgeCacheByUrls } from "@/lib/cloudflare/client";
+import { clearSiteCache } from "@/lib/cloudflare/siteCache";
 import type { Deadline } from "./deadline";
 import { SiteFilesError, type SiteFiles } from "./files";
 import { MAX_FILE_BYTES, cmsPathAllowed } from "./paths";
@@ -237,6 +238,12 @@ export function purgeUrls(host: string, domain: string, paths: string[]): string
  * that domain or under it). Never throws: true only when every purge call
  * succeeded. Nothing is sent once the deadline has passed.
  */
+/** A staging preview (https://{sub}.{DA_DOMAIN}). */
+function isStagingHost(host: string): boolean {
+  const da = (process.env.DA_DOMAIN ?? "").toLowerCase();
+  return Boolean(da) && host.toLowerCase().endsWith(`.${da}`) && !host.toLowerCase().startsWith("www.");
+}
+
 export async function purgeWritten(admin: SupabaseClient, leadId: string, host: string, written: string[], deadline?: Deadline): Promise<boolean> {
   if (written.length === 0 || !cloudflareConfigured() || deadline?.passed()) return false;
   try {
@@ -245,6 +252,12 @@ export async function purgeWritten(admin: SupabaseClient, leadId: string, host: 
     const row = (data as { domain: string; cf_zone_id: string | null; status: string }[]).find(
       (d) => d.status !== "failed" && d.cf_zone_id && (host === d.domain || host.endsWith(`.${d.domain}`)),
     );
+    if (!row?.cf_zone_id && isStagingHost(host) && !deadline?.passed()) {
+      // a staging preview: Cloudflare fronts the whole staging domain
+      const cleared = await clearSiteCache(host, { paths: written, signal: deadline?.signal });
+      if (!cleared.cleared) console.warn(`[sedcms] apply: ${host}: ${cleared.message}`);
+      return cleared.cleared;
+    }
     if (!row?.cf_zone_id || deadline?.passed()) return false;
     const purged = await purgeCacheByUrls(row.cf_zone_id, purgeUrls(host, row.domain, written), { signal: deadline?.signal });
     if (!purged.ok) console.warn(`[sedcms] apply: the Cloudflare purge for ${host} failed: ${purged.message ?? "unknown"}`);

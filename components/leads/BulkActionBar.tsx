@@ -22,6 +22,7 @@ export function BulkActionBar({
   tags,
   can,
   onClear,
+  closerAssign,
 }: {
   selectedIds: string[];
   selectedLeads: Lead[];
@@ -31,6 +32,8 @@ export function BulkActionBar({
   tags: LeadTag[];
   can: { status: boolean; assign: boolean; archive: boolean; export: boolean; tag: boolean };
   onClear: () => void;
+  /** HitList (admins): assign every selected lead to one closer (lib/hitlist/closers.ts). */
+  closerAssign?: { closers: { id: string; name: string }[]; onAssign: (closerId: string | null, name?: string) => Promise<void> };
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -105,6 +108,24 @@ export function BulkActionBar({
     <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center gap-2 bg-surface border border-border rounded-lg shadow-xl px-4 py-2.5 max-w-[95vw]">
       <span className="text-sm font-semibold text-text whitespace-nowrap">{count} selected</span>
       <div className="w-px h-5 bg-border" />
+
+      {closerAssign && (
+        <Select className={selectCls} disabled={busy} defaultValue="" aria-label="Assign the selected leads to a closer"
+          onChange={(e) => {
+            const v = e.target.value;
+            e.currentTarget.value = "";
+            if (!v) return;
+            const closer = closerAssign.closers.find((c) => c.id === v);
+            setBusy(true);
+            void closerAssign.onAssign(v === "__unassign__" ? null : v, closer?.name).finally(() => setBusy(false));
+          }}>
+          <option value="" disabled>Assign closer…</option>
+          {closerAssign.closers.length === 0
+            ? <option value="" disabled>No one in Closing</option>
+            : closerAssign.closers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <option value="__unassign__">Unassign closer</option>
+        </Select>
+      )}
 
       {can.status && (
         <Select className={selectCls} disabled={busy} defaultValue=""

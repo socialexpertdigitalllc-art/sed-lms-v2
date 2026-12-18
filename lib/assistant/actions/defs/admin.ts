@@ -871,7 +871,7 @@ const permAdmin: ActionDef = {
 const AREAS = ["App settings", "Notification rule"] as const;
 /** The notification-rules endpoint's department slugs, and its contextual roles. */
 const RULE_DEPARTMENTS = ["sales", "management", "tech", "support", "admin"] as const;
-const RULE_ROLES = ["lead_agent", "lead_closer", "ticket_assignee", "ticket_creator", "feedback_submitter", "mailbox_owner", "contract_creator"] as const;
+const RULE_ROLES = ["lead_agent", "lead_closer", "ticket_assignee", "ticket_creator", "feedback_submitter", "mailbox_owner", "contract_creator", "hitlist_closer"] as const;
 const ROLE_LABEL: Record<string, string> = {
   lead_agent: "Lead agent",
   lead_closer: "Lead closer",

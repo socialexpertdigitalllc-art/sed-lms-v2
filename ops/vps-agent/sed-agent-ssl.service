@@ -1,0 +1,6 @@
+[Unit]
+Description=SED VPS agent: issue Let's Encrypt certificates for sites whose DNS now points here
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/sed-agent/sed_agent.py --ensure-ssl

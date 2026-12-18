@@ -34,7 +34,7 @@ vi.mock("@/lib/leads/statusEvents", () => ({ recordStatusChange: async () => {} 
 vi.mock("@/lib/template-engine/forceResolve", () => ({ cancelGenerationsForLeads: async () => {} }));
 vi.mock("@/lib/receipts/notify", () => ({ notifyReceiptNeeded: async () => {} }));
 vi.mock("@/lib/domains/service", () => ({ nudgeWaitingDomain: async () => null }));
-vi.mock("@/lib/domains/processor", () => ({ processDomains: async () => ({}) }));
+vi.mock("@/lib/domains/processor", () => ({ processDomains: async () => ({}), INLINE_WAIT_MS: 180_000 }));
 vi.mock("@/lib/domains/leadCheck", () => ({ kickLeadDomainChecks: () => {} }));
 vi.mock("@/lib/domains/deps", () => ({ realPipelineDeps: () => ({}) }));
 vi.mock("@/lib/teams/closers", () => ({ canActForAgent: async () => false, actingAs: () => null }));

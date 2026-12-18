@@ -26,6 +26,7 @@ import { TicketsCard } from "@/components/tickets/TicketsCard";
 import { AgentRunPanel } from "@/components/tickets/AgentRunPanel";
 import { SectionCard } from "@/components/forms/formShell";
 import { DownloadSiteFilesButton } from "@/components/common/DownloadSiteFilesButton";
+import { ClearSiteCacheButton } from "@/components/common/ClearSiteCacheButton";
 import { UploadSiteFilesButton } from "@/components/common/UploadSiteFilesButton";
 import { ShuffleSiteButton } from "@/components/common/ShuffleSiteButton";
 import { OpenInCmsButton } from "@/components/leads/OpenInCmsButton";
@@ -385,6 +386,11 @@ export function LeadDetail({
                     <span className="inline-flex max-w-full items-center gap-1">
                       <span className="min-w-0 break-words">{lead.website_link}</span>
                       <DownloadSiteFilesButton
+                        site={lead.website_link}
+                        className="grid h-6 w-6 shrink-0 place-items-center rounded text-text-faint hover:bg-surface-2 hover:text-accent-ink disabled:pointer-events-none disabled:opacity-45"
+                        iconSize={13}
+                      />
+                      <ClearSiteCacheButton
                         site={lead.website_link}
                         className="grid h-6 w-6 shrink-0 place-items-center rounded text-text-faint hover:bg-surface-2 hover:text-accent-ink disabled:pointer-events-none disabled:opacity-45"
                         iconSize={13}

@@ -1,4 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { zipSync } from "fflate";
+
+// Cloudflare's cache of a staging site is cleared after each upload
+// (lib/cloudflare/siteCache.ts has its own tests)
+const cache = vi.hoisted(() => ({
+  clearSiteCache: vi.fn(async (..._args: unknown[]) => ({ ok: true, cleared: true, message: "cleared" })),
+}));
+vi.mock("@/lib/cloudflare/siteCache", () => ({ clearSiteCache: cache.clearSiteCache }));
+
 import {
   daConfigured,
   parseDaResponse,
@@ -23,6 +32,7 @@ const setEnv = () => {
 };
 
 beforeEach(() => {
+  cache.clearSiteCache.mockClear();
   saved = {};
   for (const k of KEYS) saved[k] = process.env[k];
 });
@@ -229,7 +239,7 @@ describe("uploadZipAndExtract (modern filemanager-actions API)", () => {
     setEnv();
     const calls = stubFetch(() => ({ ok: true, status: 204, text: "" }));
     const res = await uploadZipAndExtract("acme", new Uint8Array([80, 75, 3, 4]), "site.zip");
-    expect(res).toEqual({ ok: true });
+    expect(res).toMatchObject({ ok: true });
     expect(calls).toHaveLength(3);
 
     // 1. upload: dir/name/overwrite in the QUERY (this build ignores `path`), file as multipart
@@ -282,6 +292,28 @@ describe("uploadZipAndExtract (modern filemanager-actions API)", () => {
     expect(res.ok).toBe(false);
     expect(res.failedStep).toBe("extract");
     expect(res.message).toMatch(/NOT_FOUND|409/);
+    expect(cache.clearSiteCache).not.toHaveBeenCalled(); // nothing changed on the site
+  });
+
+  // 2026-12-09, witz-roofing.dmviral.com: an approved AI Developer change
+  // landed on the server, but Cloudflare kept serving the old CSS/JS for days
+  it("once extracted, clears Cloudflare's copy of that staging site, naming the files written", async () => {
+    setEnv();
+    stubFetch(() => ({ ok: true, status: 204, text: "" }));
+    const zip = zipSync({ "index.html": new Uint8Array([1]), "css/style.css": new Uint8Array([2]), "about/": new Uint8Array(0) });
+    const res = await uploadZipAndExtract("witz-roofing", zip, "override.zip");
+    expect(res).toMatchObject({ ok: true, cache: { cleared: true } });
+    expect(cache.clearSiteCache).toHaveBeenCalledWith("witz-roofing.dmviral.com", expect.objectContaining({ paths: ["index.html", "css/style.css"] }));
+  });
+
+  it("a cache that can't be cleared never fails the upload", async () => {
+    setEnv();
+    stubFetch(() => ({ ok: true, status: 204, text: "" }));
+    cache.clearSiteCache.mockResolvedValueOnce({ ok: false, cleared: false, message: "Cloudflare couldn't be reached" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await uploadZipAndExtract("acme", zipSync({ "index.html": new Uint8Array([1]) }), "site.zip")).toMatchObject({ ok: true, cache: { ok: false } });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Cloudflare couldn't be reached"));
+    warn.mockRestore();
   });
 });
 

@@ -95,6 +95,9 @@ export function buildFormEmail(input: {
   submitterEmail?: string | null;
   /** IANA zone for the "received" stamps; resolved by the caller (endpoint → lead area → Eastern). */
   timeZone?: string | null;
+  /** A customer review waiting for the client's decision (lib/forms/review.ts): the
+   *  email leads with Publish / Don't publish. Null or absent for every other form. */
+  review?: { publishUrl: string; declineUrl: string; rating: number | null } | null;
 }): BuiltEmail {
   const tz = input.timeZone?.trim() || "America/New_York";
   const { local, utc } = stamp(input.createdAt, tz);
@@ -103,9 +106,18 @@ export function buildFormEmail(input: {
   // caller contract forces the subject through resolveSubject first.
   const subject = input.subject.replace(/[\r\n]+/g, " ").trim().slice(0, 200) || `New form submission from ${site}`;
 
+  const review = input.review ?? null;
   const text = [
-    `New form submission — ${input.endpointName}`,
+    review ? `New review for your website — ${input.endpointName}` : `New form submission — ${input.endpointName}`,
     "",
+    ...(review
+      ? [
+          "This review is NOT on your website yet. Choose what happens to it:",
+          `Publish on my website: ${review.publishUrl}`,
+          `Don't publish: ${review.declineUrl}`,
+          "",
+        ]
+      : []),
     ...input.payload.map((f) => `${f.key}: ${f.value}`),
     "",
     `Site: ${site}`,
@@ -142,6 +154,19 @@ export function buildFormEmail(input: {
   if (phone) {
     buttons.push(`<a href="tel:${escapeHtml(phone.tel)}" style="display:inline-block;background:${NAVY};color:#ffffff;font-size:13px;font-weight:bold;text-decoration:none;padding:11px 22px;border-radius:6px">Call ${escapeHtml(phone.display)}</a>`);
   }
+  const stars = review?.rating ? "&#9733;".repeat(review.rating) + `<span style="color:#d5d9e2">${"&#9733;".repeat(5 - review.rating)}</span>` : "";
+  const reviewBlock = review
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;background:#fff8f0;border:1px solid #f4dcc0;border-radius:8px"><tr><td style="padding:16px 18px">
+${stars ? `<div style="color:#f5a623;font-size:20px;letter-spacing:2px;padding-bottom:6px">${stars}</div>` : ""}
+<div style="color:${INK};font-size:14px;font-weight:bold;padding-bottom:4px">This review isn&#39;t on your website yet.</div>
+<div style="color:${MUTED};font-size:13px;line-height:1.5;padding-bottom:14px">Publish it and it shows on your reviews page within a minute, with the customer&#39;s first name and last initial. Their email and phone stay private.</div>
+<table role="presentation" class="sed-btn" cellpadding="0" cellspacing="0"><tr>
+<td style="padding:0 10px 8px 0"><a href="${escapeHtml(review.publishUrl)}" style="display:inline-block;background:${CRIMSON};color:#ffffff;font-size:13px;font-weight:bold;text-decoration:none;padding:11px 22px;border-radius:6px">Publish on my website</a></td>
+<td style="padding:0 10px 8px 0"><a href="${escapeHtml(review.declineUrl)}" style="display:inline-block;background:#ffffff;color:${NAVY};border:1px solid ${NAVY};font-size:13px;font-weight:bold;text-decoration:none;padding:10px 21px;border-radius:6px">Don&#39;t publish</a></td>
+</tr></table>
+</td></tr></table>`
+    : "";
+
   const buttonBlock = buttons.length
     ? `<table role="presentation" class="sed-btn" cellpadding="0" cellspacing="0" style="margin:22px 0 0"><tr>${buttons.map((b) => `<td style="padding:0 10px 8px 0">${b}</td>`).join("")}</tr></table>`
     : "";
@@ -162,14 +187,15 @@ export function buildFormEmail(input: {
 <tr><td class="sed-head" style="background:${NAVY};border-radius:10px 10px 0 0;padding:18px 28px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
     <td style="font-size:18px;font-weight:bold;letter-spacing:.3px">${LOGO}</td>
-    <td align="right" style="color:#8fa0c0;font-size:10px;font-weight:bold;letter-spacing:2px">NEW LEAD</td>
+    <td align="right" style="color:#8fa0c0;font-size:10px;font-weight:bold;letter-spacing:2px">${review ? "NEW REVIEW" : "NEW LEAD"}</td>
   </tr></table>
 </td></tr>
 <tr><td style="height:3px;background:${CRIMSON};font-size:0;line-height:0">&nbsp;</td></tr>
 <tr><td class="sed-card" style="background:#ffffff;padding:30px 28px 26px">
-  <p style="margin:0 0 12px;color:${CRIMSON};font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase">&mdash; Form submission &middot; ${escapeHtml(input.endpointName)}</p>
-  <h1 class="sed-h1" style="margin:0 0 8px;color:${NAVY};font-size:26px;font-weight:bold;font-family:Georgia,'Times New Roman',serif">A new message <em style="font-weight:normal">for you.</em></h1>
-  <p style="margin:0 0 24px;color:${MUTED};font-size:13px;line-height:1.5">Someone just filled out the form on ${siteHtml} &mdash; the full details are below.</p>
+  <p style="margin:0 0 12px;color:${CRIMSON};font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase">&mdash; ${review ? "Customer review" : "Form submission"} &middot; ${escapeHtml(input.endpointName)}</p>
+  <h1 class="sed-h1" style="margin:0 0 8px;color:${NAVY};font-size:26px;font-weight:bold;font-family:Georgia,'Times New Roman',serif">${review ? `A new review <em style="font-weight:normal">to approve.</em>` : `A new message <em style="font-weight:normal">for you.</em>`}</h1>
+  <p style="margin:0 0 24px;color:${MUTED};font-size:13px;line-height:1.5">${review ? `A customer left a review on ${siteHtml}. Read it below, then choose whether it goes on your website.` : `Someone just filled out the form on ${siteHtml} &mdash; the full details are below.`}</p>
+  ${reviewBlock}
   ${senderBlock}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${rows || `<tr><td style="padding:11px 0;color:${MUTED};font-size:14px">No fields were submitted.</td></tr>`}</table>
   ${buttonBlock}
@@ -181,7 +207,7 @@ export function buildFormEmail(input: {
     <td align="right" style="color:#8fa0c0;font-size:10px;line-height:1.7;vertical-align:middle">Sent by SED LMS Form Relay<br>&copy; <a href="${COMPANY_URL}" target="_blank" style="color:#8fa0c0">SocialExpertDigital LLC</a></td>
   </tr></table>
 </td></tr>
-<tr><td style="padding:14px 8px 0;color:#9aa3b5;font-size:11px;font-style:italic;text-align:center;font-family:Georgia,'Times New Roman',serif">P.S. Fast replies win customers &mdash; this visitor is waiting to hear from you.</td></tr>
+<tr><td style="padding:14px 8px 0;color:#9aa3b5;font-size:11px;font-style:italic;text-align:center;font-family:Georgia,'Times New Roman',serif">${review ? "P.S. Reviews only appear on your website after you publish them. The buttons work for 120 days, and your SED team can publish or remove a review for you anytime." : "P.S. Fast replies win customers &mdash; this visitor is waiting to hear from you."}</td></tr>
 </table>
 </div>`;
   return { subject, text, html };

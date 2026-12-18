@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { DownloadSiteFilesButton } from "@/components/common/DownloadSiteFilesButton";
+import { ClearSiteCacheButton } from "@/components/common/ClearSiteCacheButton";
 import { UploadSiteFilesButton } from "@/components/common/UploadSiteFilesButton";
 import { ShuffleSiteButton } from "@/components/common/ShuffleSiteButton";
 import { OpenInCmsButton } from "@/components/leads/OpenInCmsButton";
@@ -215,6 +216,11 @@ export function TicketDetail({
                 {canResolve && (
                   <>
                     <DownloadSiteFilesButton
+                      site={lead.website_link}
+                      className="grid h-6 w-6 place-items-center rounded text-text-muted hover:bg-surface-2 hover:text-accent-ink disabled:pointer-events-none disabled:opacity-45"
+                      iconSize={14}
+                    />
+                    <ClearSiteCacheButton
                       site={lead.website_link}
                       className="grid h-6 w-6 place-items-center rounded text-text-muted hover:bg-surface-2 hover:text-accent-ink disabled:pointer-events-none disabled:opacity-45"
                       iconSize={14}
