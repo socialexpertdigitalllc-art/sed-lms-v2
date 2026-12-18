@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mintSessionFor } from "@/lib/auth/actAs";
-import { actingSession } from "@/lib/supabase/server";
+import { actingSession } from "@/lib/auth/actingSession";
 
 /**
  * The hidden "Claude (MCP)" account: a member of the Admin department, so it

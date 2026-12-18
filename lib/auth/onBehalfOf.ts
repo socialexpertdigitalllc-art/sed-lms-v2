@@ -1,4 +1,4 @@
-import { actingSession } from "@/lib/supabase/server";
+import { actingSession } from "@/lib/auth/actingSession";
 
 /**
  * Who to credit for a change: the person it is made FOR. Normally that is

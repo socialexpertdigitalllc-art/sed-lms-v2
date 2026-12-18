@@ -29,6 +29,8 @@ const APPROVAL_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 export const DEFAULT_UNDO_MINUTES = 10;
 
 export interface PrepareInput {
+  /** The MCP: SED AI's own switches (disabled, needs approval) don't apply. The account's permissions still do. */
+  ignoreActionSettings?: boolean;
   key: string;
   fields: Values;
   ctx: ActionContext;
@@ -55,9 +57,11 @@ function labelOf(def: ActionDef, v: Values): string {
 }
 
 /** What stands between this person and doing it themselves: null, or the reason an approver is needed. */
-export async function approvalReason(def: ActionDef, ctx: ActionContext): Promise<string | null> {
-  const settings = await getActionSettings(ctx.admin);
-  if (settings.get(def.key)?.require_approval && !def.selfOnly) return "An admin has asked that this action is approved before it runs.";
+export async function approvalReason(def: ActionDef, ctx: ActionContext, ignoreActionSettings = false): Promise<string | null> {
+  if (!ignoreActionSettings) {
+    const settings = await getActionSettings(ctx.admin);
+    if (settings.get(def.key)?.require_approval && !def.selfOnly) return "An admin has asked that this action is approved before it runs.";
+  }
   return def.allowed(ctx);
 }
 
@@ -121,7 +125,7 @@ export async function prepareAction(input: PrepareInput): Promise<PrepareOutcome
   const def = getActionDef(input.key);
   if (!def) return { kind: "unknown", message: `There is no action "${input.key}". Pick one from the list of actions.` };
   const settings = await getActionSettings(ctx.admin);
-  if (settings.get(def.key)?.enabled === false) {
+  if (settings.get(def.key)?.enabled === false && !input.ignoreActionSettings) {
     return { kind: "disabled", message: `An admin has switched off "${def.title}" for SED AI. The person can still do it in the app.` };
   }
   if (def.selfOnly) {
@@ -154,7 +158,7 @@ export async function prepareAction(input: PrepareInput): Promise<PrepareOutcome
   const risk = riskOf(def, n.values);
   const label = labelOf(def, n.values);
   const title = (preview.title ?? `${def.title}${label ? ` — ${label}` : ""}`).slice(0, 300);
-  const needsApproval = await approvalReason(def, ctx);
+  const needsApproval = await approvalReason(def, ctx, input.ignoreActionSettings);
   const allowAlways = canAlwaysAllow({
     cap: await getPermissionCap(ctx.admin),
     key: def.key,
@@ -188,6 +192,7 @@ export async function prepareAction(input: PrepareInput): Promise<PrepareOutcome
 
   const row = await insertAction(ctx.admin, {
     user_id: ctx.userId,
+    on_behalf_of: ctx.onBehalfOf ?? null,
     conversation_id: input.conversationId,
     turn_id: input.turnId,
     tool_call_id: input.callId,
@@ -209,10 +214,10 @@ export async function prepareAction(input: PrepareInput): Promise<PrepareOutcome
 }
 
 /** describe_action for the model. */
-export async function describeAction(key: string, ctx: ActionContext) {
+export async function describeAction(key: string, ctx: ActionContext, opts: { ignoreActionSettings?: boolean } = {}) {
   const def = getActionDef(key);
   if (!def) return null;
-  const needsApproval = await approvalReason(def, ctx);
+  const needsApproval = await approvalReason(def, ctx, opts.ignoreActionSettings);
   return {
     action: def.key,
     title: def.title,
@@ -227,6 +232,8 @@ export async function describeAction(key: string, ctx: ActionContext) {
 export { ActionFailure };
 
 export interface ConfirmInput {
+  /** The MCP: SED AI's own switches (disabled, needs approval) don't apply. The account's permissions still do. */
+  ignoreActionSettings?: boolean;
   id: string;
   ctx: ActionContext;
   origin: string;
@@ -283,7 +290,7 @@ export async function confirmAction(input: ConfirmInput): Promise<ActionCard> {
   const def = getActionDef(row.action_key);
   if (!def) throw new ActionFailure("This action no longer exists.", 410);
   const settings = await getActionSettings(ctx.admin);
-  if (settings.get(def.key)?.enabled === false) throw new ActionFailure(`An admin has switched off "${def.title}" for SED AI.`, 403);
+  if (settings.get(def.key)?.enabled === false && !input.ignoreActionSettings) throw new ActionFailure(`An admin has switched off "${def.title}" for SED AI.`, 403);
 
   // Running on its own is only ever for the requester's own proposal, and
   // never for a high-impact change (those are confirmed by typing a name).
@@ -299,7 +306,7 @@ export async function confirmAction(input: ConfirmInput): Promise<ActionCard> {
     const own = def.allowed(ctx);
     if (own) throw new ActionFailure(`You can't approve this: ${own}`, 403);
   } else {
-    const reason = await approvalReason(def, ctx);
+    const reason = await approvalReason(def, ctx, input.ignoreActionSettings);
     if (reason) throw new ActionFailure(`${reason} Send it for approval instead.`, 403);
   }
 
@@ -364,7 +371,7 @@ export async function confirmAction(input: ConfirmInput): Promise<ActionCard> {
   if (!claimed) throw new ActionFailure("This action is already being handled.", 409);
 
   try {
-    const result = await def.execute(n.values, ctx, { actionId: row.id, origin: input.origin, requesterId: row.user_id });
+    const result = await def.execute(n.values, ctx, { actionId: row.id, origin: input.origin, requesterId: row.on_behalf_of ?? row.user_id });
     const undoable = Boolean(def.undo) && result.undoable !== false;
     const done = await updateAction(ctx.admin, row.id, {
       status: "done",
@@ -420,7 +427,7 @@ export async function cancelAction(id: string, ctx: ActionContext): Promise<Acti
 
 export async function undoAction(id: string, actor: ActionContext): Promise<ActionCard> {
   const row = await getAction(actor.admin, id);
-  const ctx: ActionContext = row ? { ...actor, ownerId: row.user_id } : actor;
+  const ctx: ActionContext = row ? { ...actor, ownerId: row.on_behalf_of ?? row.user_id } : actor;
   if (!row || (row.user_id !== ctx.userId && row.approver_id !== ctx.userId)) throw new ActionFailure("That action was not found.", 404);
   const def = getActionDef(row.action_key);
   if (row.status !== "done" || !def?.undo || !row.undo_until || Date.parse(row.undo_until) < ctx.now.getTime()) {

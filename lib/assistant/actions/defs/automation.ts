@@ -1,7 +1,7 @@
 import { describeSchedule, getRuleTemplate, nextRunAt, RULE_TEMPLATES, WEEKDAY_NAMES, type RuleSchedule } from "../../rules";
 import type { CardItem } from "../card";
 import { formatDateTime } from "../fields";
-import { needAdmin, plural, str } from "../helpers";
+import { askerOf, needAdmin, plural, str } from "../helpers";
 import { callRoute } from "../invoke";
 import type { ActionContext, ActionDef, Problem, Values } from "../types";
 
@@ -152,7 +152,7 @@ const handoffStart: ActionDef = {
   fields: [
     { name: "to", label: "Give to", type: "ref", ref: "user", refFilter: "dept:sales", required: true },
     { name: "until", label: "Until", type: "datetime", future: true, required: true, help: "When the leads come back (company time)." },
-    { name: "from", label: "Whose leads", type: "ref", ref: "user", default: (ctx: ActionContext) => ctx.userId, help: "Default: the person asking. Admins may hand over someone else's." },
+    { name: "from", label: "Whose leads", type: "ref", ref: "user", default: (ctx: ActionContext) => askerOf(ctx), help: "Default: the person asking. Admins may hand over someone else's." },
     { name: "leads", label: "Leads", type: "refs", ref: "lead", max: 500, editable: false, help: "Leave out to hand over all their open leads." },
   ],
   bulkField: "leads",
@@ -161,14 +161,14 @@ const handoffStart: ActionDef = {
   async check(v, ctx) {
     const problems: Problem[] = [];
     const values: Values = {};
-    const from = typeof v.from === "string" ? v.from : ctx.userId;
-    if (from !== ctx.userId && !ctx.isAdmin) problems.push({ field: "from", message: "Only an admin can hand over someone else's leads." });
+    const from = typeof v.from === "string" ? v.from : askerOf(ctx);
+    if (from !== askerOf(ctx) && !ctx.isAdmin) problems.push({ field: "from", message: "Only an admin can hand over someone else's leads." });
     if (typeof v.to === "string" && v.to === from) problems.push({ field: "to", message: "Pick someone else to cover." });
     if (typeof v.until === "string" && Date.parse(v.until) - ctx.now.getTime() > MAX_HANDOFF_DAYS * 86_400_000) {
       problems.push({ field: "until", message: `A handover can last at most ${MAX_HANDOFF_DAYS} days.` });
     }
     // Someone else's leads are only looked at for an admin.
-    const open = from === ctx.userId || ctx.isAdmin ? await openLeadsOf(ctx, from) : [];
+    const open = from === askerOf(ctx) || ctx.isAdmin ? await openLeadsOf(ctx, from) : [];
     if (Array.isArray(v.leads) && v.leads.length) {
       const mine = new Set(open.map((l) => l.id));
       const foreign = (v.leads as string[]).filter((id) => !mine.has(id));

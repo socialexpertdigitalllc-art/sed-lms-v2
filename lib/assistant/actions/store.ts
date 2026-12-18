@@ -11,7 +11,7 @@ import type { StoredAction } from "./types";
 type Admin = SupabaseClient;
 
 const COLUMNS =
-  "id, user_id, conversation_id, turn_id, tool_call_id, plan_id, plan_index, plan_title, action_key, title, risk, input, card, before_state, confirm_phrase, status, result, error, source, approver_id, approval_note, decided_at, reported_at, undo_until, created_at, updated_at, executed_at, expires_at";
+  "id, user_id, on_behalf_of, conversation_id, turn_id, tool_call_id, plan_id, plan_index, plan_title, action_key, title, risk, input, card, before_state, confirm_phrase, status, result, error, source, approver_id, approval_note, decided_at, reported_at, undo_until, created_at, updated_at, executed_at, expires_at";
 
 export type NewAction = Omit<
   StoredAction,

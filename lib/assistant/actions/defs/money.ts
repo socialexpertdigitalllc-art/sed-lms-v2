@@ -8,7 +8,7 @@ import { receiptItemSchema } from "@/lib/receipts/schema";
 import { PAYMENT_METHODS, RECEIPT_TERMS, type ReceiptItem, type ReceiptTerm, type ReceiptTotals } from "@/lib/receipts/types";
 import type { CardField } from "../card";
 import { isBlank, parseNumber, todayYmd } from "../fields";
-import { isStepRef, need, str, visibleLead } from "../helpers";
+import { askerOf, isStepRef, need, str, visibleLead } from "../helpers";
 import { callRoute, RouteError } from "../invoke";
 import type { ActionContext, ActionDef, CheckResult, Problem, Values } from "../types";
 import { cardRows, EMAIL_RE, mailboxLabel, recipientWarnings, row, verifiedMailboxes } from "./email";
@@ -487,7 +487,7 @@ const contractDraft: ActionDef = {
       if (hit) values.__mailbox_id = hit.id;
       else problems.push({ field: "mailbox", message: `${v.mailbox} is not a verified mailbox any more — pick another.` });
     } else {
-      const mine = boxes.filter((m) => m.user_id === ctx.userId).sort((a, b) => str(a.created_at).localeCompare(str(b.created_at)))[0];
+      const mine = boxes.filter((m) => m.user_id === askerOf(ctx)).sort((a, b) => str(a.created_at).localeCompare(str(b.created_at)))[0];
       if (mine) {
         values.mailbox = mine.email_address;
         values.__mailbox_id = mine.id;

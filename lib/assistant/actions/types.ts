@@ -40,6 +40,11 @@ export interface ActionContext {
    * are looked up under them, not under the approver. Unset = userId.
    */
   ownerId?: string;
+  /**
+   * The person Claude's own account (the MCP) is doing this for. It means "the
+   * person asking" wherever an action defaults to them. Never set by SED AI.
+   */
+  onBehalfOf?: string;
 }
 
 export type ActionGroup =

@@ -2,7 +2,7 @@ import { findCollisions, type DupRow } from "@/lib/leads/duplicate";
 import { FOLLOWUP_REASONS, LEAD_CATEGORIES, PRELEAD_STATUSES, SERVICE_OFFERED, SERVICE_TYPE } from "@/lib/preleads/types";
 import { checkEmail, checkProfileLink, merge, profilePlatform, type CheckOutput } from "../checks";
 import { formatDateTime, isBlank, money, normalizeUrl } from "../fields";
-import { changesOf, displayValue, isStepRef, movedOn, need, plural, str } from "../helpers";
+import { askerOf, changesOf, displayValue, isStepRef, movedOn, need, plural, str } from "../helpers";
 import { callRoute } from "../invoke";
 import type { ActionContext, ActionDef, CheckResult, FieldSpec, Problem, Values } from "../types";
 import { LEAD_ACTIONS, LEAD_CREATE_FIELDS } from "./leads";
@@ -40,7 +40,7 @@ async function preLeadDuplicates(ctx: ActionContext, input: { business_name?: st
     owner: r.agent_id as string | null,
     ownerName: r.agent_id ? (nameById.get(r.agent_id as string) ?? null) : null,
   }));
-  return findCollisions(input, dup, ctx.userId);
+  return findCollisions(input, dup, askerOf(ctx));
 }
 
 const DUP_FIELD: Record<string, string> = { business_name: "business_name", phone: "phone_number", email: "email" };
@@ -154,7 +154,7 @@ const preLeadCreate: ActionDef = {
       // restore it) and logged. The endpoint makes its creator its owner.
       const { data: row } = await ctx.admin.from("pre_leads").select("id, agent_id, deleted_at").eq("id", id).maybeSingle();
       if (!row || row.deleted_at) return "The pre-lead was already removed.";
-      if (row.agent_id !== stored.user_id) throw new Error("Only the person who added the pre-lead can undo adding it.");
+      if (row.agent_id !== (stored.on_behalf_of ?? stored.user_id)) throw new Error("Only the person who added the pre-lead can undo adding it.");
       await ctx.admin.from("pre_leads").update({ deleted_at: new Date().toISOString() }).eq("id", id);
       await ctx.admin.from("activity_log").insert({ user_id: ctx.userId, action: "pre_lead.deleted", entity_type: "pre_lead", entity_id: id, new_value: { via: "assistant_undo" } });
       return "the pre-lead was removed again.";

@@ -3,7 +3,7 @@ import { TICKET_CATEGORIES, TICKET_PRIORITIES, TICKET_SIGNATURES, type TicketPri
 import { getUpload, readUpload } from "../../uploads";
 import type { CardChange } from "../card";
 import { formatDateTime, UPLOAD_PREFIX } from "../fields";
-import { isStepRef, movedOn, need, plural, str, visibleLead } from "../helpers";
+import { askerOf, isStepRef, movedOn, need, plural, str, visibleLead } from "../helpers";
 import { callRoute } from "../invoke";
 import type { ActionContext, ActionDef, CheckResult, Problem } from "../types";
 
@@ -364,7 +364,7 @@ const ticketWork: ActionDef = {
     if (untick.length < undone.ids.length && !asList(v.not_done).some((n) => /^all$/i.test(n.trim()))) warnings.push(`${plural(undone.ids.length - untick.length, "change")} named ${undone.ids.length - untick.length === 1 ? "is" : "are"} not done anyway.`);
 
     // Starting: the endpoint lets the assignee — or someone who assigns tickets — start an Assigned ticket.
-    const mayStart = t.assigned_to === ctx.userId || ctx.perms.has("tickets.assign");
+    const mayStart = t.assigned_to === askerOf(ctx) || ctx.perms.has("tickets.assign");
     let start = false;
     if (v.start === true) {
       if (t.status === "Assigned") {
@@ -503,7 +503,7 @@ const ticketResolve: ActionDef = {
       const { data: proof } = await ctx.admin.from("activity_log").select("id").eq("entity_type", "ticket").eq("entity_id", t.id).eq("action", "studio.site.files_overridden").limit(1);
       if (!(proof ?? []).length) warnings.push("No updated website files were uploaded for this ticket — if the fix changed the site, upload them first, or the live site still runs the old files.");
     }
-    return { problems, warnings, values: { __name: ticketName(t, items), __can_reopen: t.created_by === ctx.userId || ctx.perms.has("tickets.assign") } };
+    return { problems, warnings, values: { __name: ticketName(t, items), __can_reopen: t.created_by === askerOf(ctx) || ctx.perms.has("tickets.assign") } };
   },
   async preview(v, ctx) {
     const t = await ticketOf(ctx, v.ticket);
@@ -552,7 +552,7 @@ const ticketReopen: ActionDef = {
     if (!t) return {};
     const problems: Problem[] = [];
     if (t.status !== "Resolved") problems.push({ field: "ticket", message: `It is not resolved (it is ${t.status}).` });
-    if (t.created_by !== ctx.userId && !ctx.perms.has("tickets.assign")) {
+    if (t.created_by !== askerOf(ctx) && !ctx.perms.has("tickets.assign")) {
       problems.push({ field: "ticket", message: "Only the person who opened the ticket, or someone who assigns tickets, can reopen it." });
     }
     return { problems, values: { __name: ticketName(t), __can_resolve: ctx.perms.has("tickets.resolve") } };

@@ -535,7 +535,7 @@ export async function resolveRef(kind: RefKind, input: unknown, ctx: ActionConte
   const blocked = refBlocked(kind, ctx);
   if (blocked) return { ok: false, message: blocked };
 
-  if (kind === "user" && /^(me|myself|i|mine|my)$/i.test(q)) q = ctx.userId;
+  if (kind === "user" && /^(me|myself|i|mine|my)$/i.test(q)) q = ctx.onBehalfOf ?? ctx.userId;
 
   const check = async (row: Row | null): Promise<RefResult | null> => {
     if (!row) return null;

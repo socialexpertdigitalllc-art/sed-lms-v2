@@ -34,6 +34,9 @@ export function needAdmin(ctx: ActionContext, ...keys: string[]): string | null 
 /** Whose own things (attached files, reminders) this action uses: the requester's, also when an approver runs it. */
 export const ownerOf = (ctx: ActionContext): string => ctx.ownerId ?? ctx.userId;
 
+/** The person asking: whoever Claude (the MCP) works for, else the account itself — an approver included. */
+export const askerOf = (ctx: ActionContext): string => ctx.onBehalfOf ?? ctx.userId;
+
 /** "@2": a plan step's record, not yet created. */
 export const isStepRef = (v: unknown): v is string => typeof v === "string" && STEP_REF_RE.test(v.trim());
 

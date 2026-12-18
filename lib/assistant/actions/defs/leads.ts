@@ -10,7 +10,7 @@ import type { CardItem } from "../card";
 import { ActionFailure } from "../errors";
 import { checkColors, checkEmail, checkProfileLink, merge } from "../checks";
 import { formatDateTime, money } from "../fields";
-import { changesOf, displayValue, isStepRef, movedOn, need, needAdmin, plural, str, visibleLead } from "../helpers";
+import { askerOf, changesOf, displayValue, isStepRef, movedOn, need, needAdmin, plural, str, visibleLead } from "../helpers";
 import { callRoute } from "../invoke";
 import type { ActionContext, ActionDef, CheckResult, FieldSpec, Problem, Values } from "../types";
 import { formatInstructions, toInstructionItems } from "@/lib/leads/devInstructions";
@@ -108,7 +108,7 @@ export async function leadPayload(v: Values, ctx: ActionContext): Promise<Record
     recommended_template_id: typeof v.recommended_template === "string" ? v.recommended_template : null,
     social_profiles: Array.isArray(v.social_profiles) && v.social_profiles.length ? socialProfilesFrom(v.social_profiles as string[]) : null,
     comments: str(v.comments).trim() || null,
-    closed_by: typeof v.closed_by === "string" ? v.closed_by : ctx.userId,
+    closed_by: typeof v.closed_by === "string" ? v.closed_by : askerOf(ctx),
   };
 }
 
@@ -128,7 +128,7 @@ async function duplicates(ctx: ActionContext, input: { business_name?: string; p
     owner: l.agent_id as string | null,
     ownerName: l.agent_id ? (nameById.get(l.agent_id as string) ?? null) : null,
   }));
-  return findCollisions(input, rows, ctx.userId);
+  return findCollisions(input, rows, askerOf(ctx));
 }
 
 const DUP_FIELD: Record<string, string> = { business_name: "business_name", phone: "business_phone", email: "business_email" };
@@ -195,13 +195,13 @@ const createFields: FieldSpec[] = [
     options: (ctx) => (ctx.perms.has("leads.set_status") ? settableStatuses(ctx.perms) : ["Not Ready"]),
     default: "Not Ready",
   },
-  { name: "agent", label: "Agent", type: "ref", ref: "user", refFilter: "active", default: (ctx: ActionContext) => ctx.userId, help: "Whose lead it is (default: the person asking)." },
+  { name: "agent", label: "Agent", type: "ref", ref: "user", refFilter: "active", default: (ctx: ActionContext) => askerOf(ctx), help: "Whose lead it is (default: the person asking)." },
   {
     name: "closed_by",
     label: "Closed by",
     type: "ref",
     ref: "user",
-    default: (ctx: ActionContext) => ctx.userId,
+    default: (ctx: ActionContext) => askerOf(ctx),
     help: "Who closed the deal: the person asking, or a member of the Closing department (default: the person asking).",
   },
   { name: "override_duplicate", label: "Override duplicate", type: "boolean", hidden: true, help: "Only when the person explicitly says to save it despite a duplicate, and may override duplicates." },
@@ -227,15 +227,15 @@ const leadCreate: ActionDef = {
     const values: Values = {};
 
     // Assignment and status follow the server's own coercion, said up front.
-    if (typeof v.agent === "string" && v.agent !== ctx.userId && !ctx.perms.has("leads.assign")) {
+    if (typeof v.agent === "string" && v.agent !== askerOf(ctx) && !ctx.perms.has("leads.assign")) {
       warnings.push("You can't assign leads to someone else, so this lead will be yours.");
-      values.agent = ctx.userId;
+      values.agent = askerOf(ctx);
     }
     if (typeof v.status === "string" && ctx.perms.has("leads.set_status")) {
       const err = statusSetError(ctx.perms, v.status);
       if (err) problems.push({ field: "status", message: err });
     }
-    if (typeof v.closed_by === "string" && !(await isAllowedClosedBy(ctx.admin, ctx.userId, v.closed_by))) {
+    if (typeof v.closed_by === "string" && !(await isAllowedClosedBy(ctx.admin, askerOf(ctx), v.closed_by))) {
       problems.push({ field: "closed_by", message: CLOSED_BY_MESSAGE });
     }
 
@@ -278,7 +278,7 @@ const leadCreate: ActionDef = {
     const notes = Array.isArray(v.__notes) ? (v.__notes as string[]) : [];
     delete v.__notes;
     if (!ctx.perms.has("leads.set_status")) notes.push("It is saved as Not Ready (your account cannot set a status on new leads).");
-    if (v.agent === ctx.userId) notes.push("The lead will be yours.");
+    if (v.agent === askerOf(ctx)) notes.push("The lead will be yours.");
     notes.push(`Follow-up: ${formatDateTime(String(v.follow_up_time), ctx.timezone, ctx.now)} (${ctx.timezone}).`);
     return { notes };
   },
@@ -300,7 +300,7 @@ const leadCreate: ActionDef = {
       // permission: the lead is soft-deleted (restorable by an admin) and logged.
       const { data: lead } = await ctx.admin.from("leads").select("id, created_by, deleted_at").eq("id", id).maybeSingle();
       if (!lead || lead.deleted_at) return "The lead was already removed.";
-      if (lead.created_by !== stored.user_id) throw new ActionFailure("Only the lead's creator can undo creating it.", 403);
+      if (lead.created_by !== (stored.on_behalf_of ?? stored.user_id)) throw new ActionFailure("Only the lead's creator can undo creating it.", 403);
       await ctx.admin.from("leads").update({ deleted_at: new Date().toISOString() }).eq("id", id);
       await ctx.admin.from("activity_log").insert({ user_id: ctx.userId, action: "lead.deleted", entity_type: "lead", entity_id: id, new_value: { via: "assistant_undo" } });
       return "the lead was removed again.";
@@ -357,7 +357,7 @@ const leadUpdate: ActionDef = {
     if ((v.rating !== undefined || v.closed_by !== undefined) && !ctx.isAdmin) {
       problems.push({ field: v.rating !== undefined ? "rating" : "closed_by", message: "Only an admin can change the rating or closed by." });
     }
-    if (typeof v.closed_by === "string" && !(await isAllowedClosedBy(ctx.admin, ctx.userId, v.closed_by))) problems.push({ field: "closed_by", message: CLOSED_BY_MESSAGE });
+    if (typeof v.closed_by === "string" && !(await isAllowedClosedBy(ctx.admin, askerOf(ctx), v.closed_by))) problems.push({ field: "closed_by", message: CLOSED_BY_MESSAGE });
     const extra = merge(
       typeof v.business_email === "string" ? await checkEmail("business_email", v.business_email) : { problems: [], warnings: [], notes: [] },
       typeof v.color_scheme === "string" ? checkColors("color_scheme", v.color_scheme) : { problems: [], warnings: [], notes: [] },
@@ -746,7 +746,7 @@ const leadBulk: ActionDef = {
       if (err) problems.push({ field: "status", message: err });
     }
     if (op === "Add tags" && Array.isArray(v.tags)) {
-      const { data: mine } = await ctx.admin.from("lead_tags").select("name").eq("owner_id", ctx.userId);
+      const { data: mine } = await ctx.admin.from("lead_tags").select("name").eq("owner_id", askerOf(ctx));
       const names = new Set(((mine ?? []) as { name: string }[]).map((t) => t.name.toLowerCase()));
       const unknown = (v.tags as string[]).filter((t) => !names.has(t.toLowerCase()));
       if (unknown.length) problems.push({ field: "tags", message: `You have no tag called ${unknown.join(", ")}. Create it first (tag one lead with it), or pick an existing tag.` });
@@ -760,7 +760,7 @@ const leadBulk: ActionDef = {
     const what = v.operation === "Change status" ? `to ${str(v.status)}` : v.operation === "Add tags" ? `: tag ${(v.tags as string[]).join(", ")}` : "";
     const before: Record<string, unknown> = { statuses: Object.fromEntries(rows.map((r) => [r.id, r.status])) };
     if (v.operation === "Add tags") {
-      const { data: links } = await ctx.admin.from("lead_tag_links").select("lead_id, tag_id").in("lead_id", ids).eq("added_by", ctx.userId);
+      const { data: links } = await ctx.admin.from("lead_tag_links").select("lead_id, tag_id").in("lead_id", ids).eq("added_by", askerOf(ctx));
       before.links = links ?? [];
     }
     return {
@@ -780,7 +780,7 @@ const leadBulk: ActionDef = {
       value = str(v.status);
     } else if (v.operation === "Add tags") {
       action = "tag";
-      const { data: mine } = await ctx.admin.from("lead_tags").select("id, name").eq("owner_id", ctx.userId);
+      const { data: mine } = await ctx.admin.from("lead_tags").select("id, name").eq("owner_id", askerOf(ctx));
       const tags = ((mine ?? []) as { id: string; name: string }[]).filter((t) => (v.tags as string[]).some((n) => n.toLowerCase() === t.name.toLowerCase()));
       value = tags.map((t) => t.id).join(",");
     } else action = "archive";
@@ -814,7 +814,7 @@ const leadBulk: ActionDef = {
       const tagIds = str(stored.result?.data?.value).split(",").filter(Boolean);
       for (const leadId of ids) {
         const added = tagIds.filter((t) => !had.has(`${leadId}:${t}`));
-        if (added.length) await ctx.admin.from("lead_tag_links").delete().eq("lead_id", leadId).eq("added_by", ctx.userId).in("tag_id", added);
+        if (added.length) await ctx.admin.from("lead_tag_links").delete().eq("lead_id", leadId).eq("added_by", askerOf(ctx)).in("tag_id", added);
       }
       return "the tags added are removed again.";
     },
