@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { notify } from "@/lib/notifications/notify";
 import { catSetKey } from "@/lib/leads/categories";
@@ -118,7 +119,7 @@ export async function POST(
   const isSpecificTime = Boolean(parsed.data.is_specific_time) && Boolean(next);
   const insertRow = {
     lead_id: id,
-    user_id: user.id,
+    user_id: onBehalfOf(user.id),
     fu_status: parsed.data.fu_status,
     comments: isPickup ? parsed.data.comments : null,
     next_follow_up_time: next,
@@ -177,12 +178,12 @@ export async function POST(
   }
 
   if (!leadUpdateError && statusChange && statusChange !== lead.status) {
-    await recordStatusChange(admin, { leadId: id, from: lead.status, to: statusChange, userId: user.id });
+    await recordStatusChange(admin, { leadId: id, from: lead.status, to: statusChange, userId: onBehalfOf(user.id) });
     const nonce = new Date().toISOString();
     try {
       await notify(
         "lead_status_changed",
-        { leadId: id, lead: { agent_id: lead.agent_id, closed_by: lead.closed_by }, actorId: user.id },
+        { leadId: id, lead: { agent_id: lead.agent_id, closed_by: lead.closed_by }, actorId: onBehalfOf(user.id) },
         {
           title: "Lead status changed",
           body: `${lead.business_name} → ${statusChange}`,
@@ -196,7 +197,7 @@ export async function POST(
         leadId: id,
         businessName: lead.business_name,
         lead: { agent_id: lead.agent_id, closed_by: lead.closed_by },
-        actorId: user.id,
+        actorId: onBehalfOf(user.id),
       });
     }
     if (statusChange === "Ready") {
@@ -204,7 +205,7 @@ export async function POST(
       try {
         await notify(
           "website_ready",
-          { leadId: id, lead: { agent_id: lead.agent_id, closed_by: lead.closed_by }, actorId: user.id },
+          { leadId: id, lead: { agent_id: lead.agent_id, closed_by: lead.closed_by }, actorId: onBehalfOf(user.id) },
           {
             title: "Website ready",
             body: `${lead.business_name}'s website is ready`,

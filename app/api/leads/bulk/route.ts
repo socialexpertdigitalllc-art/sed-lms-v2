@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { statusSetError } from "@/lib/leads/categories";
 import { isReadyGuardError, READY_GUARD_MESSAGE } from "@/lib/leads/errors";
@@ -59,12 +60,12 @@ export async function POST(req: Request) {
       .from("lead_tags")
       .select("id")
       .in("id", tagIds)
-      .eq("owner_id", user.id);
+      .eq("owner_id", onBehalfOf(user.id));
     if ((owned?.length ?? 0) !== tagIds.length) {
       return NextResponse.json({ error: "You can only apply your own tags." }, { status: 422 });
     }
     // Cartesian product ids × tagIds; existing links are left intact (idempotent).
-    const rows = buildTagLinkRows(ids, tagIds, user.id);
+    const rows = buildTagLinkRows(ids, tagIds, onBehalfOf(user.id));
     const { error: tagError } = await admin
       .from("lead_tag_links")
       .upsert(rows, { onConflict: "lead_id,tag_id", ignoreDuplicates: true });
@@ -153,7 +154,7 @@ export async function POST(req: Request) {
 
   if (action === "status" && value) {
     const changed = priorStatuses.filter((l) => l.status !== value);
-    await bulkRecordStatusChanges(admin, changed, value, user.id);
+    await bulkRecordStatusChanges(admin, changed, value, onBehalfOf(user.id));
     if (value === "Ready") kickLeadDomainChecks(changed.map((l) => l.id));
   }
 

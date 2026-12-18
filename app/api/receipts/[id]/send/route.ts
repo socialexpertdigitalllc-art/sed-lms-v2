@@ -2,6 +2,7 @@ import { NextResponse, after } from "next/server";
 import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { buildSmtpConfig } from "@/lib/mail/config";
 import { appendToSent } from "@/lib/mail/imap";
 import { requirePermission } from "@/lib/receipts/guard";
@@ -73,7 +74,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const sentAt = new Date().toISOString();
   const { data: updated } = await admin
     .from("lead_receipts")
-    .update({ sent_to: to, sent_at: sentAt, sent_by: auth.userId, mailbox_id: mailbox.id })
+    .update({ sent_to: to, sent_at: sentAt, sent_by: onBehalfOf(auth.userId), mailbox_id: mailbox.id })
     .eq("id", receipt.id)
     .select("*")
     .single();

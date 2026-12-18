@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { guard, guardError } from "@/lib/site-studio/service/guard";
 
 export const runtime = "nodejs";
@@ -102,7 +103,7 @@ export async function POST(req: Request) {
     // images afterwards, from the run screen.
     const { data: run, error: insErr } = await admin
       .from("builder_runs")
-      .insert({ lead_id: leadId, template_id: templateId, options, images: [], status: "queued", created_by: auth.userId })
+      .insert({ lead_id: leadId, template_id: templateId, options, images: [], status: "queued", created_by: onBehalfOf(auth.userId) })
       .select("id")
       .single();
     if (insErr || !run) {

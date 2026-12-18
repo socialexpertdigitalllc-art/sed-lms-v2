@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { getMailboxById } from "@/lib/mail/mailbox";
 import { buildSmtpConfig } from "@/lib/mail/config";
@@ -52,7 +53,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     if (!blob) return NextResponse.json({ error: "Stored contract PDF is missing" }, { status: 409 });
     pdf = Buffer.from(await blob.arrayBuffer());
   } else {
-    const sig = await signatureRenderArgs(contract.created_by ?? user.id);
+    const sig = await signatureRenderArgs(contract.created_by ?? onBehalfOf(user.id));
     pdf = await renderContractPdf(
       {
         business_name: contract.business_name, business_phone: contract.business_phone,
@@ -135,7 +136,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   try {
     await notify(
       "contract_sent",
-      { ...notifyCtx, actorId: user.id },
+      { ...notifyCtx, actorId: onBehalfOf(user.id) },
       {
         title: "Contract sent to client",
         body: `${contract.business_name} — sent to ${contract.recipient_email}`,

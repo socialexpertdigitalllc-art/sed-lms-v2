@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { notify } from "@/lib/notifications/notify";
 import { createLeadSchema } from "@/lib/leads/schema";
@@ -72,8 +73,9 @@ export async function POST(req: Request) {
   // Submission controls. Without `leads.assign` the lead is auto-assigned to the
   // submitter; without `leads.set_status` it is forced to "Not Ready". These are
   // enforced here (not just hidden in the UI) so they can't be bypassed.
-  const payload = { ...parsed.data, created_by: user.id };
-  if (!perms.has("leads.assign")) payload.agent_id = user.id;
+  const forUser = onBehalfOf(user.id); // who this is credited to
+  const payload = { ...parsed.data, created_by: forUser };
+  if (!perms.has("leads.assign")) payload.agent_id = forUser;
   if (!perms.has("leads.set_status")) {
     payload.status = "Not Ready";
   } else if (!perms.has(catSetKey(payload.status))) {
@@ -85,7 +87,7 @@ export async function POST(req: Request) {
 
   const admin = createAdminClient();
 
-  if (!(await isAllowedClosedBy(admin, user.id, payload.closed_by))) {
+  if (!(await isAllowedClosedBy(admin, forUser, payload.closed_by))) {
     return NextResponse.json({ error: CLOSED_BY_MESSAGE }, { status: 422 });
   }
 
@@ -124,7 +126,7 @@ export async function POST(req: Request) {
         email: parsed.data.no_email ? undefined : asStr(parsed.data.business_email),
       },
       rows,
-      user.id
+      forUser
     );
     if (collisions.length) {
       return NextResponse.json({ error: "duplicate", collisions }, { status: 409 });
@@ -167,14 +169,14 @@ export async function POST(req: Request) {
       leadId: data.id,
       from: null,
       to: payload.status,
-      userId: user.id,
+      userId: forUser,
     });
   }
 
   try {
     await notify(
       "lead_submitted",
-      { leadId: data.id, lead: { agent_id: data.agent_id ?? null, closed_by: null }, actorId: user.id },
+      { leadId: data.id, lead: { agent_id: data.agent_id ?? null, closed_by: null }, actorId: forUser },
       {
         title: "New lead submitted",
         body: data.business_name,
@@ -185,7 +187,7 @@ export async function POST(req: Request) {
   } catch {}
 
   // Fire-and-forget auto-generation (never blocks lead creation).
-  await enqueueLeadIfReady({ ...payload, id: data.id }, user.id);
+  await enqueueLeadIfReady({ ...payload, id: data.id }, forUser);
 
   return NextResponse.json({ id: data.id }, { status: 201 });
 }

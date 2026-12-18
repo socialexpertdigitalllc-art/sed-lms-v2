@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { requireForms, formsAuthError } from "@/lib/forms/guard";
 import { endpointInScope, leadInScope } from "@/lib/forms/access";
 import { endpointInputSchema, generateAccessKey } from "@/lib/forms/schema";
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
 
   const { data, error } = await auth.admin
     .from("form_endpoints")
-    .insert({ ...parsed.data, access_key: generateAccessKey(), created_by: auth.userId })
+    .insert({ ...parsed.data, access_key: generateAccessKey(), created_by: onBehalfOf(auth.userId) })
     .select("*")
     .single();
   if (error || !data) return NextResponse.json({ error: error?.message ?? "Insert failed" }, { status: 400 });

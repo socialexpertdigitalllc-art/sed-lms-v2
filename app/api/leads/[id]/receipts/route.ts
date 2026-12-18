@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { requirePermission } from "@/lib/receipts/guard";
 import { createReceiptSchema } from "@/lib/receipts/schema";
 import { computeTotals, projectRef, receiptDocFromRow } from "@/lib/receipts/compute";
@@ -46,7 +47,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .from("lead_receipts")
     .insert({
       lead_id: leadId,
-      created_by: auth.userId,
+      created_by: onBehalfOf(auth.userId),
       bill_to_name: input.bill_to_name,
       bill_to_business: input.bill_to_business,
       bill_to_email: input.bill_to_email || null,

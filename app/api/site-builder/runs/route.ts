@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { guard, guardError } from "@/lib/site-studio/service/guard";
 import type { SuppliedImage } from "@/lib/site-builder/prompt";
 
@@ -88,7 +89,7 @@ export async function POST(req: Request) {
 
   const { data: run, error: insErr } = await admin
     .from("builder_runs")
-    .insert({ lead_id: leadId, template_id: templateId, options, images, status: "queued", created_by: auth.userId })
+    .insert({ lead_id: leadId, template_id: templateId, options, images, status: "queued", created_by: onBehalfOf(auth.userId) })
     .select("*")
     .single();
   if (insErr || !run) return NextResponse.json({ error: insErr?.message ?? "Create failed" }, { status: 400 });

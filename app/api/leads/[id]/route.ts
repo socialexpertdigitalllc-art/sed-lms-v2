@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { notify } from "@/lib/notifications/notify";
 import { updateLeadSchema } from "@/lib/leads/schema";
@@ -153,7 +154,7 @@ export async function PATCH(
   if (
     parsed.data.closed_by !== undefined &&
     parsed.data.closed_by !== before.closed_by &&
-    !(await isAllowedClosedBy(admin, user.id, parsed.data.closed_by))
+    !(await isAllowedClosedBy(admin, onBehalfOf(user.id), parsed.data.closed_by))
   ) {
     return NextResponse.json({ error: CLOSED_BY_MESSAGE }, { status: 422 });
   }
@@ -204,13 +205,13 @@ export async function PATCH(
   });
 
   if (parsed.data.status !== undefined && parsed.data.status !== before.status) {
-    await recordStatusChange(admin, { leadId: id, from: before.status, to: parsed.data.status, userId: user.id });
+    await recordStatusChange(admin, { leadId: id, from: before.status, to: parsed.data.status, userId: onBehalfOf(user.id) });
     const newStatus = parsed.data.status;
     const nonce = new Date().toISOString();
     try {
       await notify(
         "lead_status_changed",
-        { leadId: id, lead: { agent_id: before.agent_id, closed_by: before.closed_by }, actorId: user.id },
+        { leadId: id, lead: { agent_id: before.agent_id, closed_by: before.closed_by }, actorId: onBehalfOf(user.id) },
         {
           title: "Lead status changed",
           body: `${before.business_name} → ${newStatus}`,
@@ -224,7 +225,7 @@ export async function PATCH(
         leadId: id,
         businessName: before.business_name,
         lead: { agent_id: before.agent_id, closed_by: before.closed_by },
-        actorId: user.id,
+        actorId: onBehalfOf(user.id),
       });
     }
     if (newStatus === "Ready") {
@@ -234,7 +235,7 @@ export async function PATCH(
       try {
         await notify(
           "website_ready",
-          { leadId: id, lead: { agent_id: before.agent_id, closed_by: before.closed_by }, actorId: user.id },
+          { leadId: id, lead: { agent_id: before.agent_id, closed_by: before.closed_by }, actorId: onBehalfOf(user.id) },
           {
             title: "Website ready",
             body: `${before.business_name}'s website is ready`,
@@ -258,7 +259,7 @@ export async function PATCH(
     try {
       await notify(
         "website_link_added",
-        { leadId: id, lead: { agent_id: before.agent_id, closed_by: before.closed_by }, actorId: user.id },
+        { leadId: id, lead: { agent_id: before.agent_id, closed_by: before.closed_by }, actorId: onBehalfOf(user.id) },
         {
           title: "Website live",
           body: `${before.business_name}'s website is live: ${newLink}`,

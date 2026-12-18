@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { notify } from "@/lib/notifications/notify";
 import { createPreLeadSchema } from "@/lib/preleads/schema";
@@ -54,6 +55,7 @@ export async function POST(req: Request) {
   }
 
   const admin = createAdminClient();
+  const forUser = onBehalfOf(user.id); // who this is credited to
 
   // Authoritative duplicate re-check — the client-side check is advisory only and
   // can be bypassed, so collisions are re-verified here before the insert.
@@ -87,7 +89,7 @@ export async function POST(req: Request) {
         email: asStr(parsed.data.email),
       },
       rows,
-      user.id
+      forUser
     );
     if (collisions.length) {
       return NextResponse.json({ error: "duplicate", collisions }, { status: 409 });
@@ -96,7 +98,7 @@ export async function POST(req: Request) {
 
   const { data, error } = await admin
     .from("pre_leads")
-    .insert({ ...parsed.data, agent_id: user.id, last_updated_by: user.id })
+    .insert({ ...parsed.data, agent_id: forUser, last_updated_by: forUser })
     .select("id, business_name")
     .single();
   if (error || !data) {
@@ -114,7 +116,7 @@ export async function POST(req: Request) {
   try {
     await notify(
       "prelead_submitted",
-      { leadId: null, actorId: user.id },
+      { leadId: null, actorId: forUser },
       {
         title: "New pre-lead submitted",
         body: data.business_name,

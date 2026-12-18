@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { isAdminMember } from "@/lib/permissions/isAdminMember";
 import { updatePreLeadSchema } from "@/lib/preleads/schema";
@@ -40,7 +41,7 @@ export async function PATCH(
     );
   }
 
-  const update: Record<string, unknown> = { ...parsed.data, last_updated_by: user.id };
+  const update: Record<string, unknown> = { ...parsed.data, last_updated_by: onBehalfOf(user.id) };
   if (typeof reason === "string" && reason.trim()) {
     update.comments = reason.trim();
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { allowedTicketScope, canActOnTicket } from "@/lib/tickets/scope";
 import { canTransition } from "@/lib/tickets/logic";
@@ -47,6 +48,7 @@ export async function PATCH(
 
   const perms = await getUserPermissions(user.id);
   const now = new Date().toISOString();
+  const forUser = onBehalfOf(user.id); // who this is credited to
 
   switch (parsed.data.action) {
     case "assign": {
@@ -102,7 +104,7 @@ export async function PATCH(
           ticketId: id,
           leadId: ticket.lead_id,
           ticket: { assigned_to: parsed.data.assigned_to, created_by: ticket.created_by },
-          actorId: user.id,
+          actorId: forUser,
           title: "Ticket assigned to you",
           body: `${ticket.category} — ${lead.business_name}`,
           nonce: now,
@@ -119,7 +121,7 @@ export async function PATCH(
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       // Only the assignee (or someone who can (re)assign tickets) may start work.
-      if (ticket.assigned_to !== user.id && !perms.has("tickets.assign")) {
+      if (ticket.assigned_to !== forUser && !perms.has("tickets.assign")) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       if (!canTransition(ticket.status, "In Progress")) {
@@ -164,7 +166,7 @@ export async function PATCH(
           status: "Resolved",
           resolution_note: parsed.data.resolution_note,
           resolved_at: now,
-          resolved_by: user.id,
+          resolved_by: forUser,
           updated_at: now,
         })
         .eq("id", id)
@@ -187,7 +189,7 @@ export async function PATCH(
           leadId: ticket.lead_id,
           ticket: { assigned_to: ticket.assigned_to, created_by: ticket.created_by },
           lead: { agent_id: lead.agent_id, closed_by: null },
-          actorId: user.id,
+          actorId: forUser,
           title: "Ticket resolved",
           body: `${lead.business_name} — ${parsed.data.resolution_note.slice(0, 80)}`,
           nonce: now,
@@ -200,7 +202,7 @@ export async function PATCH(
     }
 
     case "reopen": {
-      if (ticket.created_by !== user.id && !perms.has("tickets.assign")) {
+      if (ticket.created_by !== forUser && !perms.has("tickets.assign")) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       if (!canTransition(ticket.status, "In Progress")) {
@@ -229,7 +231,7 @@ export async function PATCH(
           ticketId: id,
           leadId: ticket.lead_id,
           ticket: { assigned_to: ticket.assigned_to, created_by: ticket.created_by },
-          actorId: user.id,
+          actorId: forUser,
           title: "Ticket reopened",
           body: `${lead.business_name} — reopened`,
           nonce: now,

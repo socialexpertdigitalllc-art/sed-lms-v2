@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { allowedTicketScope, ticketInScope } from "@/lib/tickets/scope";
 import { isTicketEligible } from "@/lib/tickets/logic";
@@ -158,7 +159,7 @@ export async function POST(
     .from("lead_tickets")
     .insert({
       lead_id: id,
-      created_by: user.id,
+      created_by: onBehalfOf(user.id),
       category: parsed.data.category,
       signature: parsed.data.signature,
       priority: parsed.data.priority,
@@ -220,7 +221,7 @@ export async function POST(
       eventKey: "ticket_opened",
       ticketId: ticket.id,
       leadId: id,
-      actorId: user.id,
+      actorId: onBehalfOf(user.id),
       title: "Ticket needs assignment",
       body: `${parsed.data.category} — ${lead.business_name}`,
       nonce: ticket.created_at,

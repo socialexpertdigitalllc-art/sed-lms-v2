@@ -16,7 +16,8 @@ import { notifyTicket } from "@/lib/tickets/notify";
 
 export async function autoResolveTicketIfComplete(
   admin: SupabaseClient,
-  opts: { ticketId: string; userId: string; note: string },
+  /** resolvedBy: who to credit, when userId did it for someone (Claude). */
+  opts: { ticketId: string; userId: string; note: string; resolvedBy?: string },
 ): Promise<boolean> {
   try {
     const { data: items } = await admin
@@ -47,7 +48,7 @@ export async function autoResolveTicketIfComplete(
         status: "Resolved",
         resolution_note: opts.note,
         resolved_at: now,
-        resolved_by: opts.userId,
+        resolved_by: opts.resolvedBy ?? opts.userId,
         updated_at: now,
       })
       .eq("id", opts.ticketId)

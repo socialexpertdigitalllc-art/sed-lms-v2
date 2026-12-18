@@ -2,6 +2,7 @@
 import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { allowedTicketScope, canActOnTicket } from "@/lib/tickets/scope";
 import { fetchLiveSiteZip, prepareSiteZip, siteHostFrom } from "@/lib/site-studio/deploy/liveFiles";
@@ -173,7 +174,7 @@ export async function POST(req: Request, ctx: Ctx) {
 
   const { data: run, error: insErr } = await insertAgentRun(admin, {
     id: runId, ticket_id: ticketId, lead_id: ticket.lead_id, site_host: fetched.host,
-    created_by: user.id, item_ids: itemIds, task_text: taskText, model: modelChoice.model, options,
+    created_by: onBehalfOf(user.id), item_ids: itemIds, task_text: taskText, model: modelChoice.model, options,
     ...(claim ?? {}),
   });
   if (insErr || !run) {

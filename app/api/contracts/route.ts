@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { createContractSchema } from "@/lib/contracts/schema";
 import { buildContractSnapshot, applyPriceOverrides, validateSnapshotFields } from "@/lib/contracts/merge";
@@ -63,7 +64,8 @@ export async function POST(req: Request) {
   if (await isLeadHidden(admin, perms, input.lead_id)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   const lead = leadRaw as Lead;
 
-  const { data: profile } = await admin.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
+  const forUser = onBehalfOf(user.id); // who this is credited to
+  const { data: profile } = await admin.from("profiles").select("display_name").eq("id", forUser).maybeSingle();
   const agentName = profile?.display_name ?? "";
   const contractDate = new Date().toISOString().slice(0, 10);
   // Agents may discount, so the request can override the lead's prices. Everything
@@ -110,7 +112,7 @@ export async function POST(req: Request) {
     .from("contracts")
     .insert({
       lead_id: input.lead_id,
-      created_by: user.id,
+      created_by: forUser,
       mailbox_id: input.mailbox_id,
       template_key: isUpload ? "upload" : input.template_key,
       google_template_id: isUpload ? null : (input.google_template_id ?? null),

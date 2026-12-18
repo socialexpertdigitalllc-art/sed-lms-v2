@@ -234,7 +234,8 @@ export type PurchaseResult =
  */
 export async function purchaseDomain(
   admin: SupabaseClient,
-  input: { domain: string; registrar: DomainRegistrar; leadId: string | null; expectedCents: number; actorId: string },
+  /** purchasedBy: who it was bought for, when the actor did it for someone (Claude). */
+  input: { domain: string; registrar: DomainRegistrar; leadId: string | null; expectedCents: number; actorId: string; purchasedBy?: string },
 ): Promise<PurchaseResult> {
   const target = normalizeTargetDomain(input.domain, process.env.DA_DOMAIN ?? "");
   if (!target.ok) return { ok: false, status: 422, error: target.error };
@@ -265,9 +266,9 @@ export async function purchaseDomain(
     last_error: null,
     attempts: 0,
     next_run_at: null,
-    purchased_by: input.actorId,
+    purchased_by: input.purchasedBy ?? input.actorId,
     purchased_at: now,
-    created_by: input.actorId,
+    created_by: input.purchasedBy ?? input.actorId,
     updated_at: now,
   };
   const { data: prior } = await admin.from("client_domains").select("id, status").eq("domain", domain).maybeSingle();

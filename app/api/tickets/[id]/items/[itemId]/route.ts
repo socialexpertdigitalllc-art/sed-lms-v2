@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { getUserPermissions } from "@/lib/permissions/resolver";
 import { allowedTicketScope, canActOnTicket } from "@/lib/tickets/scope";
 import { autoResolveTicketIfComplete } from "@/lib/tickets/autoResolve";
@@ -53,7 +54,7 @@ export async function PATCH(
     .update({
       is_done,
       done_at: is_done ? now : null,
-      done_by: is_done ? user.id : null,
+      done_by: is_done ? onBehalfOf(user.id) : null,
     })
     .eq("id", itemId)
     .eq("ticket_id", id)
@@ -69,6 +70,7 @@ export async function PATCH(
     await autoResolveTicketIfComplete(admin, {
       ticketId: id,
       userId: user.id,
+      resolvedBy: onBehalfOf(user.id),
       note: "All change items completed.",
     });
   }

@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { onBehalfOf } from "@/lib/auth/onBehalfOf";
 import { requireDomains, domainsAuthError } from "@/lib/domains/guard";
 import { cloudflareConfigured } from "@/lib/cloudflare/client";
 import { hostingerConfigured } from "@/lib/hostinger/client";
@@ -43,6 +44,7 @@ export async function POST(req: Request) {
     leadId,
     expectedCents: body.expectedCents,
     actorId: auth.userId,
+    purchasedBy: onBehalfOf(auth.userId),
   });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
 
