@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "5.4.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@react-pdf/renderer": "^4.5.1",
     "@supabase/ssr": "0.12.0",
     "@supabase/supabase-js": "2.108.2",
