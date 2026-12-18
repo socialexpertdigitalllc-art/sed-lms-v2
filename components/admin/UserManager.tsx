@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useToast } from "@/components/common/Toast";
 
 type Perm = { key: string; name: string; category: string };
 type Override = { permission_key: string; is_granted: boolean };
@@ -32,6 +33,7 @@ export function UserManager({
   effective: string[];
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const [active, setActive] = useState(isActive);
   const [deptSel, setDeptSel] = useState<Set<string>>(new Set(currentDeptIds));
   const [ov, setOv] = useState<Map<string, boolean>>(
@@ -124,13 +126,14 @@ export function UserManager({
   }
 
   async function setOverride(key: string, value: "grant" | "revoke" | "clear") {
+    const was = ov.get(key);
     setOv((prev) => {
       const next = new Map(prev);
       if (value === "clear") next.delete(key);
       else next.set(key, value === "grant");
       return next;
     });
-    await fetch(`/api/admin/users/${userId}/overrides`, {
+    const res = await fetch(`/api/admin/users/${userId}/overrides`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -139,6 +142,17 @@ export function UserManager({
         remove: value === "clear",
       }),
     });
+    if (!res.ok) {
+      // Refused: show what is true again, and why.
+      setOv((prev) => {
+        const next = new Map(prev);
+        if (was === undefined) next.delete(key);
+        else next.set(key, was);
+        return next;
+      });
+      toast({ kind: "error", title: "Not changed", body: (await res.json().catch(() => ({}))).error ?? "The change was refused." });
+      return;
+    }
     router.refresh();
   }
 

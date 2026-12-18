@@ -12,9 +12,11 @@ import { ttlCached } from "@/lib/cache/ttl";
  * Telegram, a rule the scheduler runs). While set, every createClient() in
  * that async scope is that person's own RLS client, so the app's endpoints,
  * permission checks and row-level security treat the work exactly as if they
- * had done it themselves. Set ONLY by lib/auth/actAs.ts.
+ * had done it themselves. Set ONLY by lib/auth/actAs.ts and, for Claude's own
+ * account, lib/mcp/claudeAccount.ts — which also names the person Claude is
+ * working for (`onBehalfOf`, read through lib/auth/onBehalfOf.ts).
  */
-export const actingSession = new AsyncLocalStorage<{ accessToken: string; userId: string }>();
+export const actingSession = new AsyncLocalStorage<{ accessToken: string; userId: string; onBehalfOf?: string }>();
 
 // Request-scoped. The app has ~180 `supabase.auth.getUser()` call sites, and a
 // single page view touches a dozen of them (layout + page + every API route it

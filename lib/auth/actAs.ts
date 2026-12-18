@@ -22,7 +22,11 @@ import { actingSession } from "@/lib/supabase/server";
 
 export class ActAsError extends Error {}
 
-async function mintSession(userId: string): Promise<{ accessToken: string }> {
+/**
+ * A fresh session for `userId`, and when it runs out (epoch seconds). Whoever
+ * calls this signs it out again, or keeps it and reuses it (the Claude account).
+ */
+export async function mintSessionFor(userId: string): Promise<{ accessToken: string; expiresAt: number }> {
   const admin = createAdminClient();
   const { data: found, error: findError } = await admin.auth.admin.getUserById(userId);
   const email = found?.user?.email;
@@ -41,12 +45,12 @@ async function mintSession(userId: string): Promise<{ accessToken: string }> {
   if (error || !data.session) ({ data, error } = await anon.auth.verifyOtp({ type: "magiclink", token_hash: tokenHash }));
   const session = data?.session;
   if (error || !session || session.user.id !== userId) throw new ActAsError("Could not sign in for that account.");
-  return { accessToken: session.access_token };
+  return { accessToken: session.access_token, expiresAt: session.expires_at ?? Math.floor(Date.now() / 1000) + session.expires_in };
 }
 
 /** Run `fn` signed in as `userId`. */
 export async function actAs<T>(userId: string, fn: () => Promise<T>): Promise<T> {
-  const { accessToken } = await mintSession(userId);
+  const { accessToken } = await mintSessionFor(userId);
   try {
     return await actingSession.run({ accessToken, userId }, fn);
   } finally {

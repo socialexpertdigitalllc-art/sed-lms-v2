@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useToast } from "@/components/common/Toast";
 
 type Perm = { key: string; name: string; category: string; is_sensitive?: boolean };
 
@@ -15,6 +16,7 @@ export function PermissionToggleGrid({
 }) {
   const [on, setOn] = useState<Set<string>>(new Set(granted));
   const [busy, setBusy] = useState<string | null>(null);
+  const { toast } = useToast();
 
   const groups = permissions.reduce<Record<string, Perm[]>>((acc, p) => {
     (acc[p.category] ??= []).push(p);
@@ -23,19 +25,26 @@ export function PermissionToggleGrid({
 
   async function toggle(key: string) {
     const enabled = !on.has(key);
+    const show = (granted: boolean) =>
+      setOn((prev) => {
+        const next = new Set(prev);
+        if (granted) next.add(key);
+        else next.delete(key);
+        return next;
+      });
     setBusy(key);
-    setOn((prev) => {
-      const next = new Set(prev);
-      if (enabled) next.add(key);
-      else next.delete(key);
-      return next;
-    });
+    show(enabled);
     try {
-      await fetch(`/api/admin/departments/${deptId}/permissions`, {
+      const res = await fetch(`/api/admin/departments/${deptId}/permissions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ permissionKey: key, enabled }),
       });
+      if (!res.ok) {
+        // Refused: the tick must say what is true.
+        show(!enabled);
+        toast({ kind: "error", title: "Not changed", body: (await res.json().catch(() => ({}))).error ?? "The change was refused." });
+      }
     } finally {
       setBusy(null);
     }
